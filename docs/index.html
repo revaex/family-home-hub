@@ -1,1 +1,42 @@
-<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#113f3d"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="style.css"><title>Houseboard · Family home hub</title></head><body><header><button id="home" class="brand" aria-label="Houseboard home">⌂ <span>Houseboard</span></button><div class="tools"><button id="connect">Sharing</button><button id="layout">Layout</button></div></header><main><div class="intro"><div><div id="date"></div><h1 id="title">Family home</h1></div><time id="clock"></time></div><div id="grid"></div></main><aside id="alarm" hidden role="alert">Kitchen timer finished. <button id="dismiss">Dismiss</button></aside><div id="message" role="status"></div><dialog id="dialog"><div id="panel"></div><button id="close">Close</button></dialog><script src="config.js"></script><script src="app.js" defer></script></body></html>
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111727">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="style.css?v=2">
+  <title>Houseboard · Family home hub</title>
+</head>
+<body>
+  <div id="shell">
+    <header>
+      <button id="home" class="brand" aria-label="Houseboard home"><span aria-hidden="true">⌂</span> Houseboard</button>
+      <div class="tools">
+        <button id="connect">Sharing</button>
+        <button id="layout">Layout</button>
+      </div>
+    </header>
+    <main>
+      <div class="intro">
+        <div><div id="date"></div><h1 id="title">Family home</h1></div>
+        <time id="clock"></time>
+      </div>
+      <nav id="rail" aria-label="Household apps"></nav>
+      <div id="grid"></div>
+    </main>
+  </div>
+  <aside id="alarm" hidden role="alert">Kitchen timer finished. <button id="dismiss">Dismiss</button></aside>
+  <div id="message" role="status"></div>
+  <div id="overlay" hidden>
+    <section id="dialog" role="dialog" aria-modal="true" aria-label="Houseboard settings or note editor">
+      <div id="panel"></div>
+      <button id="close">Close</button>
+    </section>
+  </div>
+  <script src="config.js"></script>
+  <script src="app.js?v=2" defer></script>
+</body>
+</html>
