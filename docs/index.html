@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <title>Houseboard · Family home hub</title>
 </head>
 <body>
@@ -17,6 +17,7 @@
       <div class="tools">
         <button id="connect">Sharing</button>
         <button id="layout">Layout</button>
+        <button id="settings" aria-label="Device settings and backup">Settings</button>
       </div>
     </header>
     <main>
@@ -24,11 +25,14 @@
         <div><div id="date"></div><h1 id="title">Family home</h1></div>
         <time id="clock"></time>
       </div>
+      <div id="timerSummary" class="timer-summary" hidden><button id="openTimers" aria-label="Open kitchen timers"><span id="timerSummaryText"></span></button></div>
       <nav id="rail" aria-label="Household apps"></nav>
+      <p id="storageStatus" hidden role="alert"></p>
+      <section id="syncStatus" hidden aria-label="Household connection status"><p id="syncMessage" role="status"></p><button id="retrySync">Retry connection</button></section>
       <div id="grid"></div>
     </main>
   </div>
-  <aside id="alarm" hidden role="alert">Kitchen timer finished. <button id="dismiss">Dismiss</button></aside>
+  <aside id="alarm" hidden role="alert"><span id="alarmText">Timer finished.</span> <button id="dismiss">Dismiss finished timers</button></aside>
   <div id="message" role="status"></div>
   <div id="overlay" hidden>
     <section id="dialog" role="dialog" aria-modal="true" aria-label="Houseboard settings or note editor">
@@ -37,6 +41,7 @@
     </section>
   </div>
   <script src="config.js"></script>
-  <script src="app.js?v=2" defer></script>
+  <script src="core.js?v=3" defer></script>
+  <script src="app.js?v=3" defer></script>
 </body>
 </html>

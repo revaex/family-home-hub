@@ -1,0 +1,8 @@
+{
+  "format": "houseboard-device-backup",
+  "version": 1,
+  "records": [
+    {"id":"backup-shopping-123","kind":"shopping","text":"Backup test apples","done":0,"version":1},
+    {"id":"backup-note-123","kind":"notes","text":"Backup test note","done":0,"version":1}
+  ]
+}

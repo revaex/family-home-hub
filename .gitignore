@@ -1,0 +1,12 @@
+# Local credentials and tool state
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
+node_modules/
+*.log
+
+# Personal backup downloads must stay outside source control
+houseboard-device-*.json

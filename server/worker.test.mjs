@@ -15,7 +15,7 @@ test('household access, two-client changes, stale versions and voice routing', a
       const statement = sqlite.prepare(sql);
       return {
         all: async () => ({ results: statement.all() }),
-        bind: (...args) => ({run: async () => ({meta:statement.run(...args)})})
+        bind: (...args) => ({run: async () => ({meta:statement.run(...args)}),first:async()=>statement.get(...args)})
       };
     }}
   };
@@ -30,7 +30,10 @@ test('household access, two-client changes, stale versions and voice routing', a
   assert.equal((await call('OPTIONS','/records')).status,204);
   const item = {id:'abcdefgh12345',kind:'shopping',text:'Milk',done:0};
   assert.equal((await call('POST','/records',item)).status,200);
-  assert.equal((await call('POST','/records',item)).status,409);
+  const replay=await call('POST','/records',item);
+  assert.equal(replay.status,200);
+  assert.equal((await replay.json()).replayed,true);
+  assert.equal((await call('POST','/records',{...item,text:'Different'})).status,409);
   const [phone] = await (await call('GET','/records')).json();
   assert.equal(phone.text,'Milk');
   assert.equal((await call('PUT','/records',{...phone,done:1})).status,200);
@@ -45,7 +48,7 @@ test('household access, two-client changes, stale versions and voice routing', a
   try {
     globalThis.fetch=async (url,opts)=>{
       assert.equal(url,'https://api.openai.com/v1/responses');
-      assert.equal(JSON.parse(opts.body).input,'Hello');
+      assert.equal(JSON.parse(opts.body).input.at(-1).content,'Hello');
       return Response.json({output:[{content:[{type:'output_text',text:'Hi!'}]}]});
     };
     assert.deepEqual(await (await call('POST','/ask',{question:'Hello'})).json(),{answer:'Hi!'});
