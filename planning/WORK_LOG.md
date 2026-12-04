@@ -1,5 +1,15 @@
 # Development work log
 
+## 2026-12-05 laptop voice fix and authorized push
+
+- User authorized updating the Git remote and reported a stuck voice button plus no laptop transcription, despite browser permissions and testing two microphone inputs. iPad keyboard dictation worked.
+- Found cancellation depended on SpeechRecognition.stop() eventually delivering onend. The UI claimed to be listening before receiving any microphone capture event, and errors did not release the active session.
+- Stop now immediately detaches callbacks, clears session timeouts and aborts recognition. Late callbacks cannot affect a newer session or submit a cancelled command. The stop control remains enabled while a session exists.
+- Added an eight-second capture startup timeout, a thirty-second listening timeout, interim transcript preview and clear capture, permission, speech-service/network and silence messages. Final speech submits once; typed submissions, hidden pages and page navigation cancel capture.
+- Bumped the app asset and service-worker cache version to deliver the updated script. No data schema or Worker changes are required.
+- Preserved the pre-existing local server/wrangler.jsonc change outside the voice-fix commit.
+- Automated checks and release evidence are recorded in VERIFICATION.md. Real laptop microphone/service behavior cannot be confirmed from simulated speech events.
+
 ## 2026-12-04 autonomous session
 
 - Started 21:18 Australia/Sydney (10:18 UTC); implementation cutoff 22:13, handover target 22:18.

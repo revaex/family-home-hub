@@ -5,6 +5,7 @@ Ordered by household value and dependencies. Update statuses and acceptance evid
 | Priority | Item | Acceptance criteria | Status |
 | --- | --- | --- | --- |
 | P0 | Establish baseline and project guidance | Existing tests pass; architecture and boundaries recorded | Done |
+| P1 | Laptop voice cancellation and diagnosis | Stop resets immediately without an end event; hung sessions time out; cancelled callbacks cannot submit; capture/service errors explain fallback | Implemented; automated regression coverage; physical laptop transcription still needs acceptance |
 | P1 | Multiple named persistent timers | Independent start/pause/resume/remove; reload preserves deadlines; legacy timer migrates; finished timer names visible | Implemented; browser reload and pause verified |
 | P1 | Shopping workflow | Edit items; filter remaining/purchased/all; counts stay accurate; version conflicts preserve newer changes | Implemented; browser edit/tick/filter verified |
 | P1 | Conversational household actions | Worker returns validated tool proposals; UI explains/applies proposals; shopping/timer/note actions produce real local/shared changes | Implemented; isolated demo verified; live model unverified |

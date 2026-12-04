@@ -1,8 +1,8 @@
 'use strict';
-const VERSION='v3';
+const VERSION='v4';
 const PREFIX='houseboard-shell-';
 const CACHE=PREFIX+VERSION+':'+self.registration.scope;
-const ASSETS=['./','index.html','style.css?v=3','config.js','core.js?v=3','app.js?v=3','manifest.webmanifest','icon.png'];
+const ASSETS=['./','index.html','style.css?v=3','config.js','core.js?v=3','app.js?v=4','manifest.webmanifest','icon.png'];
 const paths=new Set(ASSETS.map(path=>new URL(path,self.registration.scope).pathname));
 
 self.addEventListener('install',event=>{

@@ -8,10 +8,10 @@ import worker from '../server/worker.mjs';
 
 // A minimal DOM boundary lets these tests exercise the real app state/actions
 // against the real Worker without browser automation or a paid model request.
-function appHarness({saved={},transport=async()=>{throw Error('No server')},now=1000000}={}){
+function appHarness({saved={},transport=async()=>{throw Error('No server')},now=1000000,voice=false}={}){
   const values=new Map(Object.entries({'houseboard:speakReplies':'false',...saved}));
   const nodes=new Map(),events=new Map(),windowEvents=new Map(),downloads=[];
-  function node(selector){if(['#talk','#timerList'].includes(selector))return null;if(!nodes.has(selector))nodes.set(selector,{hidden:true,innerHTML:'',textContent:'',value:'',dataset:{},className:'',setAttribute(){},addEventListener(){},removeAttribute(){},focus(){},querySelectorAll(){return []}});return nodes.get(selector)}
+  function node(selector){if(selector==='#timerList'||(selector==='#talk'&&!voice))return null;if(!nodes.has(selector))nodes.set(selector,{hidden:true,innerHTML:'',textContent:'',value:'',dataset:{},className:'',setAttribute(){},addEventListener(){},removeAttribute(){},focus(){},querySelectorAll(){return []}});return nodes.get(selector)}
   const document={querySelector:node,querySelectorAll:()=>[],addEventListener:(name,handler)=>events.set(name,handler),hidden:false,contains:()=>true,activeElement:null,createElement:()=>({click(){}})};
   const storage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)};
   let clock=now;
@@ -23,6 +23,111 @@ function appHarness({saved={},transport=async()=>{throw Error('No server')},now=
   vm.runInContext(readFileSync(new URL('../docs/app.js',import.meta.url),'utf8'),context);
   return {run:code=>vm.runInContext(code,context),snapshot:code=>JSON.parse(vm.runInContext('JSON.stringify('+code+')',context)),values,nodes,downloads,fire:(name,event)=>events.get(name)(event),fireWindow:(name,event)=>windowEvents.get(name)(event),setClock:value=>clock=value};
 }
+
+function voiceHarness(){
+  const app=appHarness({voice:true});
+  app.run(`
+    const scheduled=new Map();let timeoutId=0;
+    setTimeout=(fn,ms)=>{scheduled.set(++timeoutId,{fn,ms});return timeoutId};
+    clearTimeout=id=>scheduled.delete(id);
+    const engines=[];
+    window.SpeechRecognition=class {
+      constructor(){engines.push(this);this.aborted=0}
+      start(){}
+      abort(){this.aborted++}
+    };
+  `);
+  return app;
+}
+
+test('voice stop cancels immediately without browser end, ignores late callbacks and permits restart',async()=>{
+  const app=voiceHarness();
+  await app.fire('click',{target:{closest:()=>({id:'talk',dataset:{}})}});
+  assert.equal(app.nodes.get('#talk').textContent,'Stop listening');
+  app.run('const lateEnd=engines[0].onend,lateResult=engines[0].onresult;listen()');
+  assert.equal(app.snapshot('recognition'),null);
+  assert.equal(app.snapshot('engines[0].aborted'),1);
+  assert.equal(app.snapshot('scheduled.size'),0);
+  assert.equal(app.nodes.get('#talk').textContent,'Talk to hub');
+  app.run("listen();lateEnd();lateResult({results:[[{transcript:'add unwanted milk to the shopping list'}]]})");
+  assert.equal(app.snapshot('recognition===engines[1]'),true);
+  assert.equal(app.snapshot('records.length'),0);
+  app.run('stopListening()');
+});
+
+test('voice startup and capture timeouts recover without end events and preserve partial dictation',()=>{
+  const app=voiceHarness();
+  app.run('listen()');
+  assert.match(app.snapshot('voiceStatus'),/Starting microphone/);
+  assert.equal(app.snapshot('[...scheduled.values()][0].ms'),8000);
+  app.run('[...scheduled.values()][0].fn()');
+  assert.equal(app.snapshot('recognition'),null);
+  assert.match(app.snapshot('voiceStatus'),/did not start microphone capture/);
+  app.run("listen();recognition.onaudiostart();recognition.onresult({results:[Object.assign([{transcript:'partial dictation'}],{isFinal:false})]})");
+  assert.equal(app.snapshot('[...scheduled.values()][0].ms'),30000);
+  assert.equal(app.snapshot('conversation.length'),0);
+  app.run('[...scheduled.values()][0].fn()');
+  assert.equal(app.snapshot('recognition'),null);
+  assert.match(app.snapshot('voiceStatus'),/speech service may be unavailable/);
+  assert.equal(app.nodes.get('#question').value,'partial dictation');
+});
+
+test('Stop remains available while busy and recovers even if browser cancellation throws',()=>{
+  const app=voiceHarness();
+  app.run("listen();asking=true;updateVoice();recognition.abort=()=>{throw Error('Browser failure')}");
+  assert.equal(app.nodes.get('#talk').disabled,false);
+  app.run('listen()');
+  assert.equal(app.snapshot('recognition'),null);
+  assert.equal(app.snapshot('scheduled.size'),0);
+  assert.equal(app.nodes.get('#talk').textContent,'Talk to hub');
+  assert.equal(app.nodes.get('#talk').disabled,true);
+});
+
+test('voice errors and startup failures release the session and explain dictation fallback',()=>{
+  for(const error of ['network','audio-capture','no-speech','not-allowed','service-not-allowed']){
+    const app=voiceHarness();
+    app.run(`listen();recognition.onerror({error:${JSON.stringify(error)}})`);
+    assert.equal(app.snapshot('recognition'),null);
+    assert.equal(app.snapshot('scheduled.size'),0);
+    assert.match(app.snapshot('voiceStatus'),/keyboard dictation/);
+    assert.equal(app.nodes.get('#talk').disabled,false);
+  }
+  for(const failure of ['constructor','start']){
+    const app=voiceHarness();
+    app.run(failure==='constructor'?"window.SpeechRecognition=class{constructor(){throw Error('Unavailable')}}":"window.SpeechRecognition.prototype.start=()=>{throw Error('Unavailable')}");
+    app.run('listen()');
+    assert.equal(app.snapshot('recognition'),null);
+    assert.equal(app.snapshot('scheduled.size'),0);
+    assert.match(app.snapshot('voiceStatus'),/could not start/);
+  }
+});
+
+test('a final spoken command submits once, while partial results only fill the question field',async()=>{
+  const app=voiceHarness();
+  app.run("listen();const oldResult=recognition.onresult;recognition.onaudiostart();recognition.onresult({results:[Object.assign([{transcript:'add milk'}],{isFinal:false})]})");
+  assert.equal(app.nodes.get('#question').value,'add milk');
+  assert.equal(app.snapshot('records.length'),0);
+  app.run("const result={results:[Object.assign([{transcript:'add milk to the shopping list'}],{isFinal:true})]};oldResult(result);oldResult(result)");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(app.snapshot('recognition'),null);
+  assert.equal(app.snapshot('records.length'),1);
+  assert.equal(app.snapshot('records[0].text'),'milk');
+  assert.equal(app.snapshot('asking'),false);
+});
+
+test('voice ends cleanly on silence, hidden page, navigation and browsers without recognition',async()=>{
+  const app=voiceHarness();
+  app.run('listen();recognition.onend()');
+  assert.equal(app.snapshot('recognition'),null);
+  assert.match(app.snapshot('voiceStatus'),/No completed speech/);
+  app.run('listen();document.hidden=true');await app.fire('visibilitychange',{});
+  assert.equal(app.snapshot('recognition'),null);
+  assert.match(app.snapshot('voiceStatus'),/hidden/);
+  app.run('listen()');await app.fireWindow('pagehide',{});
+  assert.equal(app.snapshot('recognition'),null);
+  app.run('delete window.SpeechRecognition;listen()');
+  assert.match(app.snapshot('voiceStatus'),/microphone on your keyboard/);
+});
 
 test('real app timers remain independent through pause, rename revision, expiry and stale proposals',async()=>{
   const app=appHarness();

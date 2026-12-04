@@ -1,5 +1,12 @@
 # Verification and handover
 
+## 2026-12-05 laptop voice recovery
+
+- `node --test`: 37 passed, zero failed. JavaScript syntax checks passed for the app, core, service worker, Worker, assistant module, demo server and app-state tests. `git diff --check` passed.
+- Regression tests use the real app and controlled speech events: Stop without onend, immediate restart and late old callbacks, startup/listening timeouts, interim preview, final command submitted once, errors without onend, constructor/start failure, silence, hidden page, pagehide and absent browser support. Busy state and throwing browser cancellation are covered.
+- The in-app browser's localhost preview served the older v3 script rather than this Windows workspace's v4 script, so that preview is not evidence for the fix. Physical microphone transcription remains unverified.
+- Updated app asset and service-worker cache to v4, preserving repository-relative URLs and existing saved data.
+
 ## Local baseline
 
 - Source: `revaex/family-home-hub`, baseline commit `e51502ebcea6f41d0b736190f3239a0ea0b2729e`.

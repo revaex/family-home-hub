@@ -13,6 +13,8 @@ A calm, touch-friendly household dashboard for an iPad in the kitchen and phones
 
 ## Current milestone status
 
+The laptop voice recovery update adds immediate microphone cancellation, bounded startup/listening sessions, interim dictation previews and specific browser speech-service errors. Physical laptop microphone transcription remains a device acceptance check; keyboard dictation remains available.
+
 Everyday essentials, conversational action proposals and offline foundations are implemented locally. This includes named concurrent timers, shopping filters/edits/favourites, backup/restore, command discovery, bounded conversation context and recovery from interrupted writes. Browser verification uses an isolated demo; real OpenAI and kitchen-device acceptance remain the next release gate. See `VERIFICATION.md` for evidence and limits.
 
 ## Milestones

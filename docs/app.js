@@ -31,7 +31,7 @@ let records=conn?[]:readDeviceRecords(), online=false, fetchSequence=0,connectio
 function restoreConnectionRecords(){lastSynced=0;connectionError='';records=conn?[]:readDeviceRecords();if(conn){const cache=read('householdCache',null);if(cache&&cache.cacheId===conn.cacheId&&cache.url===conn.url){try{records=core.validateRecords(cache.records);lastSynced=cache.savedAt}catch{}}}}
 restoreConnectionRecords();
 const activeRequests=new Map();
-let audio, recognition, voiceStatus='', answer='', asking=false, noticeTimeout;
+let audio, recognition=null, recognitionTimeout, voiceStatus='', answer='', asking=false, noticeTimeout;
 let question='', minuteField='5', timerLabel='', draft={notes:'',shopping:''};
 let shoppingFilter='remaining', conversation=[], proposals=[], speakReplies=read('speakReplies',true), applying=false;
 let favourites=core.normaliseFavourites(read('favourites',[]));
@@ -133,7 +133,7 @@ async function mutate(method,r){
 }
 function recordBody(id){return (id==='shopping'?'<div id="favourites"></div>':'')+'<small data-storage-label>'+(conn?'Shared household':'Saved on this device')+'</small><form class="form" data-add="'+id+'">'+(id==='notes'?'<textarea aria-label="New note" rows="2" maxlength="5000" placeholder="Leave a note…" required>'+escapeHTML(draft[id])+'</textarea>':'<input aria-label="Shopping item" maxlength="160" placeholder="Add an item…" value="'+escapeHTML(draft[id])+'" required>')+'<button class="primary">Add</button></form>'+(id==='shopping'?'<div class="row shopping-tools"><label>Show <select id="shoppingFilter">'+['remaining','purchased','all'].map(value=>'<option value="'+value+'" '+(shoppingFilter===value?'selected':'')+'>'+({remaining:'To buy',purchased:'Purchased',all:'All items'})[value]+'</option>').join('')+'</select></label><small id="shoppingCount" role="status"></small></div>':'')+'<ul id="list-'+id+'"></ul>'}
 function timerBody(){return '<form id="timerForm"><div class="row"><label class="grow">Timer name<input id="timerLabel" maxlength="80" placeholder="e.g. Pasta" value="'+escapeHTML(timerLabel)+'"></label><label>Minutes<input id="minutes" type="number" min="0.016666666666666666" max="1440" step="any" value="'+escapeHTML(minuteField)+'" required></label><button class="primary">Start timer</button></div></form><div class="row toolbar">'+[5,10,20].map(n=>'<button data-preset="'+n+'">'+n+' min</button>').join('')+'<button id="testAlarm">Test sound</button></div><ul id="timerList"></ul><small>Timers belong to this device. Keep the hub open and awake to hear alarms.</small>'}
-function assistantBody(){return '<p>Try “add milk to the shopping list” or “start a ten-minute timer called Pasta”.</p><div class="row"><button class="primary" id="talk"></button><button id="repeat">Read answer</button><button id="clearChat">Clear chat</button><button id="commandHelp">Commands</button></div><label class="check-label"><input type="checkbox" id="speakReplies" '+(speakReplies?'checked':'')+'> Speak replies</label><form class="form" id="askForm"><input maxlength="2000" id="question" aria-label="Your question or command" placeholder="Ask or give a command…" value="'+escapeHTML(question)+'" required><button>Send</button></form><small id="voiceStatus" role="status"></small><div id="conversation" role="log" aria-label="Conversation"></div><div id="proposals"></div><small>Built-in commands work on this device. General questions and suggested actions use your connected family server. Recent chat and relevant list/timer context are sent with each question.</small><p><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a></p>'}
+function assistantBody(){return '<p>Try “add milk to the shopping list” or “start a ten-minute timer called Pasta”.</p><div class="row"><button class="primary" id="talk"></button><button id="repeat">Read answer</button><button id="clearChat">Clear chat</button><button id="commandHelp">Commands</button></div><label class="check-label"><input type="checkbox" id="speakReplies" '+(speakReplies?'checked':'')+'> Speak replies</label><form class="form" id="askForm"><input maxlength="2000" id="question" aria-label="Your question or command" placeholder="Ask or give a command…" value="'+escapeHTML(question)+'" required><button>Send</button></form><small id="voiceStatus" role="status"></small><small>Talk to hub uses your browser’s speech recognition service. If it cannot hear you, use keyboard dictation in the question field, then press Send.</small><div id="conversation" role="log" aria-label="Conversation"></div><div id="proposals"></div><small>Built-in commands work on this device. General questions and suggested actions use your connected family server. Recent chat and relevant list/timer context are sent with each question.</small><p><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a></p>'}
 function render(){
  const id=app();
  $('#title').textContent=names[id]||'Family home';
@@ -150,7 +150,7 @@ function render(){
 function updateVoice(){
  sharingLabel();
  if(!$('#talk'))return;
- $('#talk').textContent=recognition?'Stop listening':'Talk to hub';$('#talk').disabled=asking||applying;$('#askForm button').disabled=asking||applying;
+ $('#talk').textContent=recognition?'Stop listening':'Talk to hub';$('#talk').disabled=!recognition&&(asking||applying);$('#talk').setAttribute('aria-pressed',String(Boolean(recognition)));$('#askForm button').disabled=asking||applying;
  $('#repeat').disabled=!answer;$('#clearChat').disabled=asking||applying;$('#voiceStatus').textContent=voiceStatus;
  $('#conversation').innerHTML=conversation.map(message=>'<div class="chat-message '+message.role+'"><strong>'+(message.role==='user'?'You':'Houseboard')+'</strong><p>'+escapeHTML(message.content)+'</p></div>').join('');
  $('#proposals').innerHTML=proposals.length?'<div class="action-preview"><strong>Suggested household actions</strong><ul>'+proposals.map(action=>'<li>'+escapeHTML(describeAction(action))+'</li>').join('')+'</ul><div class="row"><button class="primary" id="applyActions" '+(applying?'disabled':'')+'>'+(applying?'Applying…':'Apply actions')+'</button><button id="discardActions" '+(applying?'disabled':'')+'>Discard</button></div><small>Review before applying, or say “apply actions” / “discard actions”. Only outstanding actions are shown.</small></div>':'';
@@ -251,6 +251,7 @@ function assistantContext(){return {timers:timers.map(timer=>({id:timer.id,label
 async function submitVoice(raw){
  if(asking||applying)return;
  const text=raw.trim();if(!text)return;
+ stopListening();
  if(text.length>2000){voiceStatus='Use a question or command of up to 2000 characters.';updateVoice();return}
  if(proposals.length){
   const confirmation=text.toLowerCase().replace(/[.!?]+$/,'');
@@ -267,17 +268,44 @@ async function submitVoice(raw){
  }catch(e){if(c!==conn)return;if(command&&(command.record_ids||command.record_id))proposals=[command];voiceStatus=e.message;addMessage('assistant',e.message);notify(e.message)}finally{asking=false;updateVoice()}
 }
 function listen(){
- if(recognition){recognition.stop();return}
+ if(recognition){stopListening();voiceStatus='Microphone stopped.';updateVoice();return}
+ if(asking||applying)return;
  const Engine=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!Engine){voiceStatus='Use the microphone on your keyboard to dictate, then press Send.';updateVoice();if($('#question'))$('#question').focus();return}
- unlock();if(window.speechSynthesis)window.speechSynthesis.cancel();const r=new Engine();r.lang='en-AU';r.interimResults=false;recognition=r;voiceStatus='Listening…';updateVoice();
- r.onresult=e=>{question=e.results[0][0].transcript;if($('#question'))$('#question').value=question;void submitVoice(question)};
- r.onerror=e=>{voiceStatus='Microphone: '+e.error+'. You can type or use keyboard dictation.';updateVoice()};
- r.onend=()=>{recognition=null;if(voiceStatus==='Listening…')voiceStatus='';updateVoice()};
- try{r.start()}catch(error){recognition=null;voiceStatus='Microphone unavailable. Use the question field.';updateVoice()}
+ const fallback=' Type or use keyboard dictation in the question field, then press Send.';
+ const finish=message=>{if(recognition!==r)return;stopListening();voiceStatus=message;updateVoice()};
+ let r;
+ try{
+  unlock();if(window.speechSynthesis)window.speechSynthesis.cancel();r=new Engine();r.lang='en-AU';r.continuous=false;r.interimResults=true;recognition=r;
+  voiceStatus='Starting microphone…';updateVoice();
+  recognitionTimeout=setTimeout(()=>finish('The browser did not start microphone capture.'+fallback),8000);
+  r.onaudiostart=()=>{if(recognition!==r)return;clearTimeout(recognitionTimeout);voiceStatus='Listening… Speak now; tap Stop listening to cancel.';updateVoice();recognitionTimeout=setTimeout(()=>finish('No completed speech was received. The browser speech service may be unavailable.'+fallback),30000)};
+  r.onresult=e=>{
+   if(recognition!==r)return;
+   let transcript='',final=e.results.length>0;
+   for(let i=0;i<e.results.length;i++){transcript+=e.results[i][0].transcript;final=final&&e.results[i].isFinal}
+   question=transcript.trim();if($('#question'))$('#question').value=question;
+   if(final&&question){const text=question;finish('');void submitVoice(text)}
+  };
+  r.onerror=e=>{
+   const messages={
+    'not-allowed':'Microphone access was blocked. Check site permission and your operating system microphone privacy settings.',
+    'service-not-allowed':'This browser does not allow its speech recognition service. Try a browser with speech recognition support.',
+    'audio-capture':'The browser could not capture microphone audio. Check its selected input and whether another app is using it.',
+    'network':'The browser could not reach its speech recognition service. Microphone permission alone does not enable that service.',
+    'no-speech':'No speech was detected. Check the selected microphone and input level.',
+    'language-not-supported':'The browser speech service does not support Australian English.',
+    'aborted':'Speech recognition was cancelled.'
+   };
+   finish((messages[e.error]||'Speech recognition failed ('+e.error+').')+fallback);
+  };
+  r.onend=()=>finish('No completed speech was received.'+fallback);
+  r.start();
+ }catch(error){stopListening();voiceStatus='Speech recognition could not start.'+fallback;updateVoice()}
 }
 function stopListening(){
- if(recognition){const r=recognition;recognition=null;r.onresult=null;r.onerror=null;r.onend=null;try{if(r.abort)r.abort();else r.stop()}catch{}}
+ clearTimeout(recognitionTimeout);recognitionTimeout=null;
+ if(recognition){const r=recognition;recognition=null;r.onaudiostart=null;r.onresult=null;r.onerror=null;r.onend=null;try{if(r.abort)r.abort();else r.stop()}catch{}}
 }
 function layoutPanel(){
  modal('<h2>Home layout</h2><p>Choose which apps show controls on Home. Use Up or Down to reorder the apps.</p>'+layout.map(({id,widget},i)=>'<div class="choice"><strong>'+names[id]+'</strong><select aria-label="'+names[id]+' display" data-mode="'+id+'"><option '+(widget?'selected':'')+'>Widget</option><option '+(!widget?'selected':'')+'>Button</option></select><button data-move="'+i+',-1" '+(!i?'disabled':'')+'>Up</button><button data-move="'+i+',1" '+(i===layout.length-1?'disabled':'')+'>Down</button></div>').join(''))
@@ -379,7 +407,8 @@ window.addEventListener('storage',async e=>{if(e.key&&e.key.startsWith('houseboa
  }if(e.key==='houseboard:timers'){timers=core.restoreTimers(read('timers',[]),null,newId);renderTimers();tick()}if(e.key==='houseboard:favourites'){favourites=core.normaliseFavourites(read('favourites',[]));refreshLists()}if(e.key==='houseboard:records'&&!conn){records=readDeviceRecords();refreshLists()}});
 window.addEventListener('online',()=>{void sync()});
 window.addEventListener('offline',()=>{if(conn){online=false;connectionError='This device is offline.';refreshLists()}});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();void sync();void ensureAwake()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&recognition){stopListening();voiceStatus='Microphone stopped because Houseboard is hidden.';updateVoice()}if(!document.hidden){tick();void sync();void ensureAwake()}});
+window.addEventListener('pagehide',()=>stopListening());
 render();void sync();void ensureAwake();setInterval(async()=>{if(document.hidden||pollBusy)return;pollBusy=true;try{await sync()}finally{pollBusy=false}},6000);setInterval(tick,400);
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{offlineReady=true;updateOfflineStatus()}).catch(()=>{offlineReady=false;updateOfflineStatus()})}
 
