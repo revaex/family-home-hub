@@ -9,6 +9,7 @@
 - Bumped the app asset and service-worker cache version to deliver the updated script. No data schema or Worker changes are required.
 - Preserved the pre-existing local server/wrangler.jsonc change outside the voice-fix commit.
 - Automated checks and release evidence are recorded in VERIFICATION.md. Real laptop microphone/service behavior cannot be confirmed from simulated speech events.
+- Pushed the existing dashboard commit and voice fix 72afae4 to origin/master with user authorization. GitHub Pages deployment succeeded; live-browser cancellation returned immediately to “Talk to hub” with “Microphone stopped.” No console errors were reported. The local demo process and verification tab were closed afterward.
 
 ## 2026-12-04 autonomous session
 

@@ -5,6 +5,7 @@
 - `node --test`: 37 passed, zero failed. JavaScript syntax checks passed for the app, core, service worker, Worker, assistant module, demo server and app-state tests. `git diff --check` passed.
 - Regression tests use the real app and controlled speech events: Stop without onend, immediate restart and late old callbacks, startup/listening timeouts, interim preview, final command submitted once, errors without onend, constructor/start failure, silence, hidden page, pagehide and absent browser support. Busy state and throwing browser cancellation are covered.
 - The in-app browser's localhost preview served the older v3 script rather than this Windows workspace's v4 script, so that preview is not evidence for the fix. Physical microphone transcription remains unverified.
+- After the authorized push, GitHub Pages build 47347862820 completed successfully for commit 72afae4. Reloaded the published site and confirmed app.js?v=4, the new fallback text, and the live Talk → Stop listening → Talk flow with “Microphone stopped.” No browser console errors were reported. No microphone permission was granted or physical speech transcription tested.
 - Updated app asset and service-worker cache to v4, preserving repository-relative URLs and existing saved data.
 
 ## Local baseline
