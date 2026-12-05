@@ -5,7 +5,7 @@ Ordered by household value and dependencies. Update statuses and acceptance evid
 | Priority | Item | Acceptance criteria | Status |
 | --- | --- | --- | --- |
 | P0 | Establish baseline and project guidance | Existing tests pass; architecture and boundaries recorded | Done |
-| P1 | Note authors and creation date/time | Entered name required for new notes; server timestamps shared creation; edits preserve metadata; legacy notes not fabricated; backups/cache retain metadata | Implemented; 77-test suite passes; shared activation needs D1 migration and Worker release |
+| P1 | Note authors and creation date/time | Entered name required for new notes; server timestamps shared creation; edits preserve metadata; legacy notes not fabricated; backups/cache retain metadata | Released with approval; D1 migration and Worker deployed; 77 tests pass and live note form verified |
 | P3 | Reuse pre-built apps | Choose hosted links versus an always-on app server; evaluate Runtipi/Homarr/Home Assistant without rebuilding existing apps | Options researched; no platform installed or selected |
 | P1 | Stable manual saves and dialog ownership | Polling never re-enables active mutations; lost Add replies retry without duplicates; old responses cannot replace households or close newer dialogs | Implemented in current sprint; four reproduced failures now covered by passing regression tests |
 | P2 | Searchable household lists | Case-insensitive search combines with shopping filters, clear control restores list, counts reflect matches, saved data/assistant context stay unchanged | Implemented; automated app-state coverage passes |
@@ -31,6 +31,6 @@ Ordered by household value and dependencies. Update statuses and acceptance evid
 | P2 | Timer visibility in other views | Next running timer stays visible from shopping/notes; opens full timers view | Implemented and browser verified |
 | P2 | Cross-tab household changes | Other tabs adopt sharing changes and discard previous household answers/proposals | Implemented; integration test passes |
 | P3 | Verify live installation | Updated frontend and Worker deployed together, real OpenAI question/action and iPad microphone/alarm tested | Requires a separately authorized release and device access |
-| P3 | Repeatable CI | Run assets, syntax and behavioral checks on supported platforms for future changes | Prepared locally: verify.mjs and Node 24/26 Windows/Linux workflow; hosted CI execution remains unverified |
+| P3 | Repeatable CI | Run assets, syntax and behavioral checks on supported platforms for future changes | Passing hosted CI: Node 24/26 on Windows/Linux, Verify Houseboard run 47526011732 |
 | P3 | Genuine streaming voice | Secure server session setup and supported browser microphone flow; requires credentials and device validation | Future |
 | P3 | Shared household routines | Chores, recurring reminders and calendar connections after core reliability | Future |

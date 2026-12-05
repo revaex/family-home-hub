@@ -13,7 +13,7 @@ A calm, touch-friendly household dashboard for an iPad in the kitchen and phones
 
 ## Current milestone status
 
-Family notes now carry an entered author name and creation timestamp. Text edits preserve attribution; historical metadata is retained where it exists, with missing authors/times explicitly unknown. Shared creation is gated on the updated Worker and one-time D1 author-column migration; source and migration are tested, production activation requires release authorization.
+Family notes now carry an entered author name and creation timestamp. Text edits preserve attribution; historical metadata is retained where it exists, with missing authors/times explicitly unknown. The frontend, additive D1 author-column migration and updated Worker were released with explicit user authorization on 6 December. Shared creation checks the server's metadata capability to prevent losing attribution on older installations.
 
 Current sprint improvements: stable manual save retries and dialog ownership, preservation of newer drafts during slow requests, searchable shopping/notes, deletion preview/Undo, larger touch targets and responsive record actions. Device-local microphone diagnostics, cancellation of pending assistant questions, timer extension/repeat and common fractional timer durations are implemented. Live speech transcription remains separate from audio capture. A reusable verification command and CI workflow cover assets, syntax and behavior; visual/device acceptance remains open.
 
