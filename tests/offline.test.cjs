@@ -16,7 +16,8 @@ function serviceWorker({network=async()=>new Response('online'),cached=null,fail
 test('offline app shell uses repository-relative assets and cleans up only its own cache scope',async()=>{
   const sw=serviceWorker();let pending;
   sw.handlers.install({waitUntil:promise=>pending=promise});await pending;
-  assert.ok(sw.stored.includes('https://house.test/family-home-hub/core.js?v=3'));
+  assert.ok(sw.stored.includes('https://house.test/family-home-hub/core.js?v=6'));
+  assert.ok(sw.stored.includes('https://house.test/family-home-hub/microphone.js?v=6'));
   assert.ok(sw.stored.every(url=>url.startsWith('https://house.test/family-home-hub/')));
   sw.handlers.activate({waitUntil:promise=>pending=promise});await pending;
   assert.deepEqual(sw.removed,['houseboard-shell-v2:https://house.test/family-home-hub/']);

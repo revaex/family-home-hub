@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS records (
  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('shopping','notes')),
  text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1,
- created INTEGER NOT NULL
+ created INTEGER NOT NULL, author TEXT
 );

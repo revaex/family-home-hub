@@ -15,7 +15,7 @@ button {
   padding: 7px 14px;
   color: inherit;
   background: #252e45;
-  border: 1px solid #596580;
+  border: 1px solid #7182a3;
   border-radius: 10px;
   cursor: pointer;
 }
@@ -154,11 +154,53 @@ ul { list-style: none; padding: 0; margin: 8px 0; }
 .demo-banner { padding: 10px 16px; background: #443529; color: #ffe6c5; text-align: center; }
 .timer-summary { margin: -8px 0 18px; }
 .timer-summary button { text-align: left; max-width: 100%; overflow-wrap: anywhere; border-color: #6eaaa8; background: #193843; font-variant-numeric: tabular-nums; }
+.list-search { display: flex; align-items: stretch; margin: 16px 0 12px; }
+.list-search input { flex: 1; width: 100%; min-width: 0; min-height: 44px; margin-right: 8px; }
+.shopping-record, .note-record { display: grid; grid-gap: 10px; align-items: start; padding: 12px 0; }
+.shopping-record { grid-template-columns: 44px minmax(0, 1fr) auto; }
+.note-record { grid-template-columns: minmax(0, 1fr) auto; }
+.shopping-record > *, .note-record > * { margin-right: 0; }
+.record .text { overflow-wrap: anywhere; word-break: break-word; padding-top: 10px; }
+.record-check { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; }
+.record-check input { margin: 0; cursor: pointer; }
+.record-actions { display: flex; flex-wrap: wrap; margin-right: -6px; }
+.record-actions > * { margin: 0 6px 6px 0; }
+.record-actions button { min-width: 44px; }
+.delete-record { color: #ffd4ce; background: transparent; }
+.empty-state { padding: 20px 14px; border: 1px dashed #52617e; border-radius: 10px; }
+#dialogError:empty { display: none; }
+#dialogError:not(:empty) { padding: 12px; border: 1px solid #dcb3a3; border-radius: 9px; color: #ffe0d3; background: #443529; }
+#micInput { display: block; width: 100%; margin-top: 6px; }
+#micLevel { display: block; width: 100%; height: 28px; accent-color: #9de2c1; }
+#micStatus { min-height: 4em; padding: 12px; border: 1px solid #52617e; border-radius: 9px; background: #111a2d; }
+.mic-support { font-size: 14px; color: #c2cbe1; }
+.timer-heading strong { min-width: 0; margin-right: 10px; overflow-wrap: break-word; word-break: break-word; }
+.check-label { gap: 0; min-height: 44px; }
+.check-label input[type=checkbox] { margin-right: 9px; }
+#title:focus { outline: none; }
+input:not([type=checkbox]):not([type=file]), select { min-height: 44px; }
+.undo-receipt { margin-bottom: 18px; padding: 14px; border: 1px solid #8eabdb; border-radius: 12px; background: #263453; }
+.undo-receipt p { margin: 0 0 10px; overflow-wrap: break-word; }
+.undo-receipt .row { margin-bottom: 0; }
+.delete-preview { margin: 16px 0; padding: 12px; border-left: 3px solid #dcb3a3; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: break-word; word-break: break-word; background: #111a2d; }
+.danger { background: #723c38; border-color: #dcb3a3; color: #fff0e9; font-weight: 700; }
+.note-form { flex-direction: column; }
+.note-form textarea { margin: 0 0 10px; }
+.note-author-label { display: flex; flex-direction: column; font-size: 14px; color: #c2cbe1; margin-bottom: 10px; }
+.note-author-label input { margin: 5px 0 0; width: 100%; }
+.note-form > button { align-self: flex-start; }
+.note-meta { display: block; margin-top: 8px; font-size: 13px; white-space: normal; }
+@media (max-width: 800px) {
+  .shopping-record .record-actions { grid-column: 2 / -1; }
+  .note-record .record-actions { grid-column: 1 / -1; }
+  .shopping-record { grid-template-columns: 44px minmax(0, 1fr); }
+  .note-record { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 430px) {
   header { flex-wrap: wrap; gap: 8px; }
   .tools { display: flex; flex-wrap: wrap; gap: 4px; }
   .tools button { margin-left: 0; }
   .record { flex-wrap: wrap; }
-  .record .text { min-width: 100px; }
+  .record .text { min-width: 0; }
   h1 { font-size: 30px; }
 }

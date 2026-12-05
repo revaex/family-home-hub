@@ -27,35 +27,62 @@ if(conn&&(typeof conn.url!=='string'||typeof conn.key!=='string'||!conn.key))con
 if(conn&&!conn.cacheId){conn.cacheId=newId();save('connection',conn)}
 save('timers',timers);
 let pollBusy=false,pendingWrites=0;
+const pendingForms=new Set(),addAttempts=new Map();
 let records=conn?[]:readDeviceRecords(), online=false, fetchSequence=0,connectionError='',lastSynced=0;
+let lastDeletion=null;
 function restoreConnectionRecords(){lastSynced=0;connectionError='';records=conn?[]:readDeviceRecords();if(conn){const cache=read('householdCache',null);if(cache&&cache.cacheId===conn.cacheId&&cache.url===conn.url){try{records=core.validateRecords(cache.records);lastSynced=cache.savedAt}catch{}}}}
 restoreConnectionRecords();
 const activeRequests=new Map();
+const noteServers=new WeakSet();
+let noteAuthor=read('noteAuthor','');if(typeof noteAuthor!=='string')noteAuthor='';
 let audio, recognition=null, recognitionTimeout, voiceStatus='', answer='', asking=false, noticeTimeout;
+let microphoneCheck=null;
 let question='', minuteField='5', timerLabel='', draft={notes:'',shopping:''};
 let shoppingFilter='remaining', conversation=[], proposals=[], speakReplies=read('speakReplies',true), applying=false;
+let questionSequence=0,activeQuestion=null;
+const listSearch={shopping:'',notes:''};
 let favourites=core.normaliseFavourites(read('favourites',[]));
 const favouritePending=new Set();
-const commandExamples=['Add milk, bread, and eggs to the shopping list','Start a ten-minute timer called Pasta','Pause the Pasta timer','Resume the Pasta timer','What timers are running?','What is on my shopping list?','Mark milk as purchased','Note: Bring the reusable bags'];
+const commandExamples=['Add milk, bread, and eggs to the shopping list','Start a ten-minute timer called Pasta','Add one minute to the Pasta timer','Start a timer for half an hour called Roast','Pause the Pasta timer','Resume the Pasta timer','What timers are running?','What is on my shopping list?','Mark milk as purchased','Note: Bring the reusable bags'];
 let keepAwake=read('keepAwake',false),wakeLock=null,wakeBusy=false,wakeMessage='';
 let offlineReady=false;
 const app=()=>Object.prototype.hasOwnProperty.call(names,location.hash.slice(1))?location.hash.slice(1):'';
 function notify(text){$('#message').textContent=text;clearTimeout(noticeTimeout);noticeTimeout=setTimeout(()=>$('#message').textContent='',6500)}
-let previousFocus;
+let previousFocus,previousFocusKey,modalRevision=0;
+function focusKey(node){
+ if(!node||!node.getAttribute)return null;
+ for(const attribute of ['id','data-check','data-edit','data-delete','data-favourite-save','data-timer-toggle','data-timer-extend','data-timer-repeat','data-timer-edit','data-timer-remove']){
+  const value=node.getAttribute(attribute);if(value!==null)return {attribute,value};
+ }
+ return null;
+}
+function focusMatching(key){
+ if(!key)return false;
+ const node=Array.from(document.querySelectorAll('['+key.attribute+']')).find(node=>node.getAttribute(key.attribute)===key.value);
+ if(!node||node.disabled||node.hidden)return false;
+ node.focus();return true;
+}
 function modal(html){
+ modalRevision++;
+ stopMicrophoneCheck(undefined,true);
+ if(recognition){stopListening();voiceStatus='Microphone stopped while a dialog is open.';updateVoice()}
  const overlay=$('#overlay');
- if(overlay.hidden)previousFocus=document.activeElement;
+ if(overlay.hidden){previousFocus=document.activeElement;previousFocusKey=focusKey(previousFocus)}
  $('#panel').innerHTML=html;
+ if($('#dialogError'))$('#dialogError').textContent='';
  overlay.hidden=false;
+ const heading=$('#panel h2');if(heading){heading.id='dialogTitle';$('#dialog').setAttribute('aria-labelledby','dialogTitle')}
+ $('#close').focus();
  $('#shell').setAttribute('aria-hidden','true');
  $('#shell').setAttribute('inert','');
- $('#close').focus();
 }
 function closeModal(){
+ modalRevision++;
+ stopMicrophoneCheck(undefined,true);
  $('#overlay').hidden=true;
  $('#shell').removeAttribute('aria-hidden');
  $('#shell').removeAttribute('inert');
- if(previousFocus && document.contains(previousFocus))previousFocus.focus();else $('#home').focus();
+ if(previousFocus&&document.contains(previousFocus)&&!previousFocus.disabled)previousFocus.focus();else if(!focusMatching(previousFocusKey))$('#home').focus();
 }
 $('#close').onclick=closeModal;
 $('#overlay').addEventListener('click',event=>{if(event.target===$('#overlay'))closeModal()});
@@ -63,30 +90,84 @@ document.addEventListener('keydown',event=>{
  if($('#overlay').hidden)return;
  if(event.key==='Escape')closeModal();
  if(event.key!=='Tab')return;
- const controls=$('#dialog').querySelectorAll('button:not([disabled]), input, textarea, select');
+ const controls=Array.from($('#dialog').querySelectorAll('button,input,textarea,select,a[href],[tabindex]')).filter(control=>!control.disabled&&!control.hidden&&control.type!=='hidden'&&control.tabIndex!==-1&&(!control.getClientRects||control.getClientRects().length));
  const first=controls[0],last=controls[controls.length-1];
+ if(!first){event.preventDefault();$('#close').focus();return}
+ if(!controls.includes(document.activeElement)){event.preventDefault();(event.shiftKey?last:first).focus();return}
  if(event.shiftKey && document.activeElement===first){event.preventDefault();last.focus()}
  if(!event.shiftKey && document.activeElement===last){event.preventDefault();first.focus()}
 });
 function sharingLabel(){$('#connect').setAttribute('aria-label','Household sharing settings');$('#connect').textContent=conn?(online?'Family connected':'Check connection'):'Device only';$('#connect').disabled=asking||applying||pendingWrites>0}
+function visibleRecords(id){
+ const query=listSearch[id].trim().toLocaleLowerCase();
+ return records.filter(r=>r.kind===id&&(id!=='shopping'||shoppingFilter==='all'||Boolean(r.done)===(shoppingFilter==='purchased'))&&(!query||(r.text+(id==='notes'?' '+(r.author||''):'')).toLocaleLowerCase().includes(query)));
+}
 function listHTML(id){
- const list=records.filter(r=>r.kind===id&&(id!=='shopping'||shoppingFilter==='all'||Boolean(r.done)===(shoppingFilter==='purchased')));
- return list.length?list.map(r=>'<li class="record">'+(id==='shopping'?'<input type="checkbox" aria-label="Mark '+escapeHTML(r.text)+(r.done?' needed':' purchased')+'" data-check="'+r.id+'" '+(r.done?'checked':'')+'>':'')+'<span class="text '+(r.done?'done':'')+'">'+escapeHTML(r.text)+'</span>'+(id==='shopping'?favouriteButton(r):'')+'<button aria-label="Edit '+escapeHTML(r.text)+'" data-edit="'+r.id+'">Edit</button><button aria-label="Delete '+escapeHTML(r.text)+'" data-delete="'+r.id+'">×</button></li>').join(''):'<li class="muted">'+(conn&&!online?'Waiting for the family list…':id==='shopping'?(shoppingFilter==='purchased'?'No purchased items.':shoppingFilter==='remaining'?'Nothing left to buy.':'Your shopping list is empty.'):'No notes yet.')+'</li>';
+ const list=visibleRecords(id);
+ if(list.length)return list.map(r=>'<li class="record '+(id==='shopping'?'shopping-record':'note-record')+'">'+(id==='shopping'?'<label class="record-check"><input type="checkbox" aria-label="Mark '+escapeHTML(r.text)+(r.done?' needed':' purchased')+'" data-check="'+r.id+'" '+(r.done?'checked':'')+'></label>':'')+'<span class="text '+(r.done?'done':'')+'">'+escapeHTML(r.text)+(id==='notes'?noteMetaHTML(r):'')+'</span><span class="record-actions">'+(id==='shopping'?favouriteButton(r):'')+'<button aria-label="Edit '+escapeHTML(r.text)+'" data-edit="'+r.id+'">Edit</button><button class="delete-record" aria-label="Delete '+escapeHTML(r.text)+'" data-delete="'+r.id+'">Delete</button></span></li>').join('');
+ const message=conn&&!online&&!lastSynced?'Waiting for the family list…':listSearch[id].trim()?'No '+(id==='shopping'?'items':'notes')+' match “'+listSearch[id].trim()+'”. Clear the search to see the list.':id==='shopping'?(shoppingFilter==='purchased'?'No purchased items.':shoppingFilter==='remaining'?'Nothing left to buy.':'Your shopping list is empty.'):'No notes yet. Leave a message for your household above.';
+ return '<li class="muted empty-state">'+escapeHTML(message)+'</li>';
+}
+function noteMetaHTML(record){
+ const author=record.author||'Author not recorded';
+ const time=Number.isSafeInteger(record.created)?'<time datetime="'+new Date(record.created).toISOString()+'">'+escapeHTML(new Date(record.created).toLocaleString('en-AU',{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+'</time>':'Date/time not recorded';
+ return '<small class="note-meta">'+escapeHTML(author)+' · '+time+'</small>';
+}
+function requireNoteAuthor(value=noteAuthor,persist=true){
+ const author=typeof value==='string'?value.trim():'';
+ if(!author||author.length>60||/[\u0000-\u001f\u007f]/.test(author))throw new Error('Enter your name in Family notes or Settings before adding a note (1 to 60 characters).');
+ if(persist){noteAuthor=author;save('noteAuthor',author)}return author;
+}
+async function ensureNoteServer(connection){
+ if(noteServers.has(connection))return;
+ let capabilities;try{capabilities=await request('/capabilities','GET',null,connection)}catch{throw new Error('Your family server needs the note-author update before new shared notes can be saved. Existing notes remain available.')}
+ if(!capabilities||capabilities.note_metadata!==1)throw new Error('Update the family server to save note authors and creation times.');
+ if(connection!==conn)throw new Error('Household changed. The note was not sent.');
+ noteServers.add(connection);
 }
 function favouriteIndex(text){return favourites.findIndex(item=>item.toLowerCase()===text.trim().toLowerCase())}
 function favouritesPanel(){modal('<h2>Shopping favourites</h2><p>These quick-add items belong to this device. Removing a favourite leaves the shopping list unchanged.</p>'+(favourites.length?'<ul>'+favourites.map((text,index)=>'<li class="record"><span class="text">'+escapeHTML(text)+'</span><button data-favourite-remove="'+index+'" aria-label="Remove favourite '+escapeHTML(text)+'">Remove</button></li>').join('')+'</ul>':'<p>No favourites saved. Tap ☆ beside a shopping item to save it.</p>'))}
 function commandsPanel(){modal('<h2>Things you can say</h2><p>These commands work without ChatGPT. Tap an example to put it in the question field, then change it and press Send.</p><div class="command-examples">'+commandExamples.map((text,index)=>'<button data-command-suggestion="'+index+'">'+escapeHTML(text)+'</button>').join('')+'</div><p>For suggested actions from ChatGPT, say “apply actions” or “discard actions”.</p><small>Use Talk to hub for push-to-talk. If speech recognition is unavailable, use keyboard dictation or type.</small>')}
 function favouriteButton(record){const saved=favouriteIndex(record.text)>=0;return '<button class="favourite-toggle" aria-label="'+(saved?'Remove '+escapeHTML(record.text)+' from favourites':'Save '+escapeHTML(record.text)+' as a favourite')+'" aria-pressed="'+saved+'" data-favourite-save="'+record.id+'">'+(saved?'★':'☆')+'</button>'}
 function refreshFavourites(){const node=$('#favourites');if(!node)return;const html=favourites.length?'<small>Quick add favourites · saved on this device</small><button id="manageFavourites" class="quiet">Manage favourites</button><div class="row favourite-chips">'+favourites.map((text,index)=>'<button data-favourite-add="'+index+'" aria-label="Add favourite '+escapeHTML(text)+'">'+escapeHTML(text)+'</button>').join('')+'</div>':'<small>Tap ☆ beside an item to save it as a quick-add favourite.</small>';if(node._html!==html){node.innerHTML=html;node._html=html}}
-function refreshLists(){refreshFavourites();for(const id of ['notes','shopping']){const node=$('#list-'+id);if(node){const html=listHTML(id);if(node._html!==html){node.innerHTML=html;node._html=html}}}const count=$('#shoppingCount');if(count){const items=records.filter(r=>r.kind==='shopping');setText(count,items.filter(r=>!r.done).length+' to buy · '+items.filter(r=>r.done).length+' purchased')}sharingLabel();updateSyncStatus()}
+function refreshLists(){
+ refreshFavourites();
+ for(const id of ['notes','shopping']){
+  const node=$('#list-'+id);if(node){const html=listHTML(id);if(node._html!==html){node.innerHTML=html;node._html=html}}
+  const clear=$('[data-clear-search="'+id+'"]');if(clear)clear.disabled=!listSearch[id];
+ }
+ const count=$('#shoppingCount');if(count){const items=records.filter(r=>r.kind==='shopping');setText(count,items.filter(r=>!r.done).length+' to buy · '+items.filter(r=>r.done).length+' purchased'+(listSearch.shopping.trim()?' · '+visibleRecords('shopping').length+' shown':''))}
+ const noteCount=$('#notesCount');if(noteCount){const count=records.filter(r=>r.kind==='notes').length;setText(noteCount,count+' note'+(count===1?'':'s')+(listSearch.notes.trim()?' · '+visibleRecords('notes').length+' shown':''))}
+ sharingLabel();updateSyncStatus();
+}
+function searchBody(id){return '<div class="list-search" role="search" aria-label="Search '+names[id].toLowerCase()+'"><input type="search" id="search-'+id+'" data-list-search="'+id+'" aria-label="Search '+names[id].toLowerCase()+'" placeholder="'+(id==='shopping'?'Find an item…':'Find a note…')+'" maxlength="160" value="'+escapeHTML(listSearch[id])+'"><button data-clear-search="'+id+'" '+(!listSearch[id]?'disabled':'')+'>Clear</button></div>'}
 function updateSyncStatus(){
  const panel=$('#syncStatus');panel.hidden=!conn||online;
  if(conn&&!online){setText($('#syncMessage'),(connectionError||'Connecting to your family server…')+(lastSynced?' Showing a read-only copy from '+new Date(lastSynced).toLocaleString('en-AU')+'.':' Your shared list will appear after connecting.'));}
- document.querySelectorAll('[data-add] button,[data-check],[data-edit],[data-delete],[data-favourite-add]').forEach(control=>control.disabled=Boolean(conn?!online:deviceRecordsError));
+ document.querySelectorAll('[data-add] button,[data-check],[data-edit],[data-delete],[data-favourite-add]').forEach(control=>control.disabled=Boolean(pendingWrites||(conn?!online:deviceRecordsError)));
  document.querySelectorAll('[data-storage-label]').forEach(label=>label.textContent=conn?(online?'Shared household':'Last synced household copy'):storage.isTemporary('records')?'Temporary on this page':'Saved on this device');
+ updateUndoDelete();
+}
+function updateUndoDelete(){
+ if(lastDeletion&&lastDeletion.connection!==conn)lastDeletion=null;
+ const panel=$('#undoReceipt');if(!panel)return;panel.hidden=!lastDeletion;if(!lastDeletion)return;
+ const label=lastDeletion.record.text.length>80?lastDeletion.record.text.slice(0,80)+'…':lastDeletion.record.text;
+ setText($('#undoReceiptText'),'Deleted “'+label+'”.');
+ $('#undoDelete').disabled=lastDeletion.restoring||pendingWrites>0||Boolean(conn&&!online);
+ $('#undoDelete').textContent=lastDeletion.restoring?'Restoring…':'Undo deletion';
+}
+async function undoDelete(){
+ const attempt=lastDeletion;if(!attempt||attempt.restoring||attempt.connection!==conn)return;
+ attempt.restoring=true;updateUndoDelete();
+ try{
+  const restored={...attempt.record,id:attempt.restoreId};if(restored.kind==='notes')delete restored.created;
+  await mutate('POST',restored);
+  if(attempt.connection===conn){if(lastDeletion===attempt)lastDeletion=null;notify(attempt.record.kind==='notes'?'Note restored.':'Shopping item restored.')}
+ }catch(error){if(attempt.connection===conn)notify(error.message)}
+ finally{attempt.restoring=false;updateUndoDelete()}
 }
 function cacheHousehold(){if(conn)save('householdCache',{cacheId:conn.cacheId,url:conn.url,records,savedAt:lastSynced})}
-async function request(path,method='GET',body,connection=conn){
+async function request(path,method='GET',body,connection=conn,operation=null){
  const controller=window.AbortController?new AbortController():null;
  if(controller)activeRequests.set(controller,connection);
  let timeout;
@@ -102,8 +183,10 @@ async function request(path,method='GET',body,connection=conn){
   if(!res.ok)throw new Error(data.error||'The request failed.');
   return data;
  });
- return await Promise.race([response,deadline]);
- }catch(e){if(e instanceof TypeError||e.name==='AbortError')throw new Error('Cannot reach the family server. Check your connection.');throw e}finally{clearTimeout(timeout);if(controller)activeRequests.delete(controller)}
+ const candidates=[response,deadline];
+ if(operation)candidates.push(new Promise((resolve,reject)=>{operation.cancel=()=>{if(controller)controller.abort();reject(new Error('Question cancelled.'))}}));
+ return await Promise.race(candidates);
+ }catch(e){if(e instanceof TypeError||e.name==='AbortError')throw new Error('Cannot reach the family server. Check your connection.');throw e}finally{clearTimeout(timeout);if(controller)activeRequests.delete(controller);if(operation)operation.cancel=null}
 }
 async function sync(){
  if(!conn)return;
@@ -113,27 +196,28 @@ async function sync(){
 }
 async function mutate(method,r){
  if(conn&&!online)throw new Error('Your household list is read-only until the family server reconnects. Nothing was saved.');
- pendingWrites++;sharingLabel();
+ if(method==='POST'&&r.kind==='notes')r={...r,author:requireNoteAuthor(r.author===undefined?noteAuthor:r.author,r.author===undefined),created:r.created===undefined?Date.now():r.created};
+ pendingWrites++;sharingLabel();updateSyncStatus();
  try{
- if(conn){const c=conn;try{await request('/records',method,r,c)}catch(e){
-  if(c===conn){await sync();const current=records.find(record=>record.id===r.id);if(online&&method==='POST'&&current&&current.version===1&&current.kind===r.kind&&current.text===r.text.trim()&&current.done===r.done)return}
+ if(conn){const c=conn;if(method==='POST'&&r.kind==='notes')await ensureNoteServer(c);try{await request('/records',method,r,c)}catch(e){
+  if(c===conn){await sync();const current=records.find(record=>record.id===r.id);if(online&&method==='POST'&&current&&current.version===1&&current.kind===r.kind&&current.text===r.text.trim()&&current.done===r.done&&(r.kind!=='notes'||current.author===r.author))return}
   throw e;
  }if(c===conn)await sync()}
  else{
  const all=readDeviceRecords();if(deviceRecordsError)throw new Error(deviceRecordsError);const i=all.findIndex(x=>x.id===r.id);
  if(method!=='POST'&&(i<0||all[i].version!==r.version)){records=all;refreshLists();throw new Error('This item changed. Open it again.')}
  if(method==='POST'){
-  if(i>=0){if(all[i].version===1&&all[i].kind===r.kind&&all[i].text===r.text.trim()&&all[i].done===r.done){records=all;refreshLists();return}throw new Error('This item already exists with different content.')}
+  if(i>=0){if(all[i].version===1&&all[i].kind===r.kind&&all[i].text===r.text.trim()&&all[i].done===r.done&&(r.kind!=='notes'||all[i].author===r.author)){records=all;refreshLists();return}throw new Error('This item already exists with different content.')}
   if(all.length>=5000)throw new Error('This device list is full (5000 items). Back up and remove unneeded items before adding more.');
   all.unshift({...r,version:1});
- }else if(method==='DELETE')all.splice(i,1);else all[i]={...r,version:r.version+1};
+ }else if(method==='DELETE')all.splice(i,1);else all[i]={...r,...(all[i].kind==='notes'?{author:all[i].author,created:all[i].created}:{}),version:r.version+1};
  save('records',all);records=all;refreshLists();
  }
- }finally{pendingWrites--;sharingLabel()}
+ }finally{pendingWrites--;sharingLabel();updateSyncStatus()}
 }
-function recordBody(id){return (id==='shopping'?'<div id="favourites"></div>':'')+'<small data-storage-label>'+(conn?'Shared household':'Saved on this device')+'</small><form class="form" data-add="'+id+'">'+(id==='notes'?'<textarea aria-label="New note" rows="2" maxlength="5000" placeholder="Leave a note…" required>'+escapeHTML(draft[id])+'</textarea>':'<input aria-label="Shopping item" maxlength="160" placeholder="Add an item…" value="'+escapeHTML(draft[id])+'" required>')+'<button class="primary">Add</button></form>'+(id==='shopping'?'<div class="row shopping-tools"><label>Show <select id="shoppingFilter">'+['remaining','purchased','all'].map(value=>'<option value="'+value+'" '+(shoppingFilter===value?'selected':'')+'>'+({remaining:'To buy',purchased:'Purchased',all:'All items'})[value]+'</option>').join('')+'</select></label><small id="shoppingCount" role="status"></small></div>':'')+'<ul id="list-'+id+'"></ul>'}
+function recordBody(id){return (id==='shopping'?'<div id="favourites"></div>':'')+'<small data-storage-label>'+(conn?'Shared household':'Saved on this device')+'</small><form class="form '+(id==='notes'?'note-form':'')+'" data-add="'+id+'">'+(id==='notes'?'<textarea aria-label="New note" rows="2" maxlength="5000" placeholder="Leave a note…" required>'+escapeHTML(draft[id])+'</textarea><label class="note-author-label">Your name<input id="noteAuthor" aria-label="Note author name" maxlength="60" autocomplete="given-name" value="'+escapeHTML(noteAuthor)+'" placeholder="Who is adding this note?" required></label>':'<input aria-label="Shopping item" maxlength="160" placeholder="Add an item…" value="'+escapeHTML(draft[id])+'" required>')+'<button class="primary">'+(id==='notes'?'Save note':'Add')+'</button></form>'+searchBody(id)+(id==='shopping'?'<div class="row shopping-tools"><label>Show <select id="shoppingFilter">'+['remaining','purchased','all'].map(value=>'<option value="'+value+'" '+(shoppingFilter===value?'selected':'')+'>'+({remaining:'To buy',purchased:'Purchased',all:'All items'})[value]+'</option>').join('')+'</select></label><small id="shoppingCount" role="status"></small></div>':'<small id="notesCount" role="status"></small>')+'<ul id="list-'+id+'"></ul>'}
 function timerBody(){return '<form id="timerForm"><div class="row"><label class="grow">Timer name<input id="timerLabel" maxlength="80" placeholder="e.g. Pasta" value="'+escapeHTML(timerLabel)+'"></label><label>Minutes<input id="minutes" type="number" min="0.016666666666666666" max="1440" step="any" value="'+escapeHTML(minuteField)+'" required></label><button class="primary">Start timer</button></div></form><div class="row toolbar">'+[5,10,20].map(n=>'<button data-preset="'+n+'">'+n+' min</button>').join('')+'<button id="testAlarm">Test sound</button></div><ul id="timerList"></ul><small>Timers belong to this device. Keep the hub open and awake to hear alarms.</small>'}
-function assistantBody(){return '<p>Try “add milk to the shopping list” or “start a ten-minute timer called Pasta”.</p><div class="row"><button class="primary" id="talk"></button><button id="repeat">Read answer</button><button id="clearChat">Clear chat</button><button id="commandHelp">Commands</button></div><label class="check-label"><input type="checkbox" id="speakReplies" '+(speakReplies?'checked':'')+'> Speak replies</label><form class="form" id="askForm"><input maxlength="2000" id="question" aria-label="Your question or command" placeholder="Ask or give a command…" value="'+escapeHTML(question)+'" required><button>Send</button></form><small id="voiceStatus" role="status"></small><small>Talk to hub uses your browser’s speech recognition service. If it cannot hear you, use keyboard dictation in the question field, then press Send.</small><div id="conversation" role="log" aria-label="Conversation"></div><div id="proposals"></div><small>Built-in commands work on this device. General questions and suggested actions use your connected family server. Recent chat and relevant list/timer context are sent with each question.</small><p><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a></p>'}
+function assistantBody(){return '<p>Try “add milk to the shopping list” or “start a ten-minute timer called Pasta”.</p><div class="row"><button class="primary" id="talk"></button><button id="cancelQuestion" hidden>Cancel question</button><button id="repeat">Read answer</button><button id="clearChat">Clear chat</button><button id="commandHelp">Commands</button><button id="microphoneHelp">Check microphone</button></div><label class="check-label"><input type="checkbox" id="speakReplies" '+(speakReplies?'checked':'')+'> Speak replies</label><form class="form" id="askForm"><input maxlength="2000" id="question" aria-label="Your question or command" placeholder="Ask or give a command…" value="'+escapeHTML(question)+'" required><button>Send</button></form><small id="voiceStatus" role="status"></small><small>Talk to hub uses your browser’s speech recognition service. If it cannot hear you, use keyboard dictation in the question field, then press Send.</small><div id="conversation" role="log" aria-label="Conversation"></div><div id="proposals"></div><small>Built-in commands work on this device. General questions and suggested actions use your connected family server. Recent chat and relevant list/timer context are sent with each question.</small><p><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a></p>'}
 function render(){
  const id=app();
  $('#title').textContent=names[id]||'Family home';
@@ -152,6 +236,7 @@ function updateVoice(){
  if(!$('#talk'))return;
  $('#talk').textContent=recognition?'Stop listening':'Talk to hub';$('#talk').disabled=!recognition&&(asking||applying);$('#talk').setAttribute('aria-pressed',String(Boolean(recognition)));$('#askForm button').disabled=asking||applying;
  $('#repeat').disabled=!answer;$('#clearChat').disabled=asking||applying;$('#voiceStatus').textContent=voiceStatus;
+ $('#cancelQuestion').hidden=!activeQuestion;
  $('#conversation').innerHTML=conversation.map(message=>'<div class="chat-message '+message.role+'"><strong>'+(message.role==='user'?'You':'Houseboard')+'</strong><p>'+escapeHTML(message.content)+'</p></div>').join('');
  $('#proposals').innerHTML=proposals.length?'<div class="action-preview"><strong>Suggested household actions</strong><ul>'+proposals.map(action=>'<li>'+escapeHTML(describeAction(action))+'</li>').join('')+'</ul><div class="row"><button class="primary" id="applyActions" '+(applying?'disabled':'')+'>'+(applying?'Applying…':'Apply actions')+'</button><button id="discardActions" '+(applying?'disabled':'')+'>Discard</button></div><small>Review before applying, or say “apply actions” / “discard actions”. Only outstanding actions are shown.</small></div>':'';
 }
@@ -161,13 +246,28 @@ function ring(){if(!audio)return;for(let i=0;i<3;i++){const o=audio.createOscill
 function persistTimers(){save('timers',timers);renderTimers();tick()}
 function renderTimers(){
  const list=$('#timerList');if(!list)return;
- list.innerHTML=timers.length?timers.map(timer=>'<li class="timer-entry '+timer.state+'"><div class="timer-heading"><strong>'+escapeHTML(timer.label)+'</strong><span class="timer-state">'+({running:'Running',paused:'Paused',finished:'Finished'})[timer.state]+'</span></div><div class="timer-digits" data-digits="'+timer.id+'">'+core.formatDuration(core.remaining(timer))+'</div><div class="row">'+(timer.state!=='finished'?'<button data-timer-toggle="'+timer.id+'">'+(timer.state==='running'?'Pause':'Resume')+'</button>':'')+'<button aria-label="Rename '+escapeHTML(timer.label)+' timer" data-timer-edit="'+timer.id+'">Rename</button><button aria-label="Remove '+escapeHTML(timer.label)+' timer" data-timer-remove="'+timer.id+'">'+(timer.state==='finished'?'Dismiss':'Remove')+'</button></div></li>').join(''):'<li class="muted">No active timers. Start one above.</li>';
+ const key=list.contains&&list.contains(document.activeElement)?focusKey(document.activeElement):null;
+ list.innerHTML=timers.length?timers.map(timer=>'<li class="timer-entry '+timer.state+'"><div class="timer-heading"><strong>'+escapeHTML(timer.label)+'</strong><span class="timer-state">'+({running:'Running',paused:'Paused',finished:'Finished'})[timer.state]+'</span></div><div class="timer-digits" data-digits="'+timer.id+'">'+core.formatDuration(core.remaining(timer))+'</div><div class="row">'+(timer.state!=='finished'?'<button data-timer-toggle="'+timer.id+'">'+(timer.state==='running'?'Pause':'Resume')+'</button><button data-timer-extend="'+timer.id+'" aria-label="Add one minute to '+escapeHTML(timer.label)+' timer">+1 min</button>':timer.duration_ms?'<button data-timer-repeat="'+timer.id+'" aria-label="Repeat '+escapeHTML(timer.label)+' timer for '+core.formatDuration(timer.duration_ms)+'">Repeat '+core.formatDuration(timer.duration_ms)+'</button>':'')+'<button aria-label="Rename '+escapeHTML(timer.label)+' timer" data-timer-edit="'+timer.id+'">Rename</button><button aria-label="Remove '+escapeHTML(timer.label)+' timer" data-timer-remove="'+timer.id+'">'+(timer.state==='finished'?'Dismiss':'Remove')+'</button></div></li>').join(''):'<li class="muted empty-state">No active timers. Start one above.</li>';
+ focusMatching(key);
 }
 function start(ms,label=timerLabel||'Kitchen timer'){
  if(!Number.isFinite(ms)||ms<1000||ms>core.MAX_DURATION)throw new Error('Choose between 1 second and 24 hours.');
  if(timers.length>=20)throw new Error('Dismiss or remove a timer before adding another (20 maximum).');
  label=label.trim();if(!label||label.length>80)throw new Error('Use a timer name of 1 to 80 characters.');
- unlock();timers.push({id:newId(),label,state:'running',end:Date.now()+ms,ms,revision:0});persistTimers();
+ unlock();timers.push({id:newId(),label,state:'running',end:Date.now()+ms,ms,duration_ms:ms,revision:0});persistTimers();
+}
+function extendTimer(timer,ms=60000){
+ if(!['running','paused'].includes(timer.state))throw new Error('That timer has finished. Use Repeat to start it again.');
+ if(!Number.isFinite(ms)||ms<1000||ms>core.MAX_DURATION)throw new Error('Choose an extension between 1 second and 24 hours.');
+ const remaining=core.remaining(timer)+ms;
+ if(remaining>core.MAX_DURATION)throw new Error('A timer can have at most 24 hours remaining.');
+ if(timer.state==='running')timer.end=Date.now()+remaining;else timer.ms=remaining;
+ timer.revision++;persistTimers();notify('Extended '+timer.label+' by '+core.formatDuration(ms)+'.');
+}
+function repeatTimer(timer){
+ if(timer.state!=='finished')throw new Error('Only finished timers can be repeated.');
+ if(!Number.isFinite(timer.duration_ms)||timer.duration_ms<1000||timer.duration_ms>core.MAX_DURATION)throw new Error('This older timer has no saved starting duration. Start a new timer above.');
+ unlock();timer.ms=timer.duration_ms;timer.end=Date.now()+timer.duration_ms;timer.state='running';timer.revision++;persistTimers();notify(timer.label+' restarted for '+core.formatDuration(timer.duration_ms)+'.');
 }
 function controlTimer(timer,operation){
  if(operation==='cancel'){timers=timers.filter(item=>item.id!==timer.id);persistTimers();return}
@@ -208,13 +308,19 @@ async function executeAction(action){
   if(matches.length!==1)throw new Error(matches.length?'More than one shopping item has that name. Tick the intended item in the list.':'No remaining shopping item exactly matches “'+action.text+'”. Use the item name shown in the list.');
   return executeAction({type:'complete_shopping_item',id:matches[0].id,version:matches[0].version});
  }
- if(action.type==='read_shopping'){const items=records.filter(record=>record.kind==='shopping'&&!record.done);return (conn&&!online?'Last synced list: ':'')+(items.length?'Still to buy: '+items.map(item=>item.text).join(', ')+'.':'There is nothing left to buy.')}
- if(action.type==='read_timers')return timers.length?timers.map(timer=>timer.label+': '+timer.state+(timer.state!=='finished'?', '+core.formatDuration(core.remaining(timer))+' remaining':'')+'.').join(' '):'There are no active timers.';
- if(action.type==='control_timer'){
+ if(action.type==='read_shopping'){
+  if(conn&&!online&&!lastSynced)throw new Error('Your household list has not been loaded on this device. Reconnect before reading the shopping list.');
+  if(!conn&&deviceRecordsError)throw new Error(deviceRecordsError);
+  const items=records.filter(record=>record.kind==='shopping'&&!record.done),shown=items.slice(0,20);
+  return (conn&&!online?'Last synced list: ':'')+(items.length?'Still to buy: '+shown.map(item=>item.text).join(', ')+'.'+(items.length>shown.length?' There are '+(items.length-shown.length)+' more items. Open Shopping list to see them all.':''):'There is nothing left to buy.');
+ }
+ if(action.type==='read_timers'){tick();return timers.length?timers.map(timer=>timer.label+': '+timer.state+(timer.state!=='finished'?', '+core.formatDuration(core.remaining(timer))+' remaining':'')+'.').join(' '):'There are no active timers.'}
+ if(action.type==='control_timer'||action.type==='extend_timer'){
   const matches=action.id?timers.filter(timer=>timer.id===action.id):timers.filter(timer=>!action.label||timer.label.toLowerCase()===action.label.toLowerCase());
   if(!matches.length)throw new Error('No matching timer. Use its name, for example “pause the Pasta timer”.');
   if(matches.length>1)throw new Error('More than one timer matches. Give each timer a different name, then say which one.');
   const timer=matches[0];if(action.expected_revision!==undefined&&timer.revision!==action.expected_revision)throw new Error('That timer changed. Ask again using its current state.');
+  if(action.type==='extend_timer'){extendTimer(timer,action.duration_seconds*1000);return timer.label+' timer extended by '+core.formatDuration(action.duration_seconds*1000)+'.'}
   controlTimer(timer,action.operation);return timer.label+' timer '+({pause:'paused',resume:'resumed',cancel:'cancelled'})[action.operation]+'.';
  }
  if(action.type==='add_shopping_items'){
@@ -228,7 +334,8 @@ async function executeAction(action){
  if(action.type==='start_timer'){start(action.duration_seconds*1000,action.label);return action.label+' timer started for '+core.formatDuration(action.duration_seconds*1000)+'.'}
  if(action.type==='create_note'){
   if(typeof action.text!=='string'||!action.text.trim()||action.text.length>5000)throw new Error('Notes must have 1 to 5000 characters.');
-  if(!action.record_id)action.record_id=newId();await mutate('POST',{id:action.record_id,kind:'notes',text:action.text.trim(),done:0});return 'Note saved.';
+  if(!action.author)action.author=requireNoteAuthor();if(action.created===undefined)action.created=Date.now();
+  if(!action.record_id)action.record_id=newId();await mutate('POST',{id:action.record_id,kind:'notes',text:action.text.trim(),done:0,author:action.author,created:action.created});return 'Note saved.';
  }
  if(action.type==='complete_shopping_item'){
   const item=records.find(record=>record.id===action.id&&record.kind==='shopping');
@@ -248,6 +355,14 @@ async function applyProposals(){
  finally{if(targetConnection===conn)addMessage('assistant',answer);applying=false;updateVoice();if(targetConnection===conn&&speakReplies)say(answer)}
 }
 function assistantContext(){return {timers:timers.map(timer=>({id:timer.id,label:timer.label,state:timer.state,revision:timer.revision,remaining_seconds:Math.ceil(core.remaining(timer)/1000)}))}}
+function cancelQuestion(){
+ if(!activeQuestion)return;
+ questionSequence++;
+ if(activeQuestion.cancel)activeQuestion.cancel();
+ activeQuestion=null;asking=false;voiceStatus='Question cancelled. Edit your question or send it again.';
+ addMessage('assistant','Question cancelled. No suggested actions were applied.');updateVoice();
+ if($('#question'))$('#question').focus();
+}
 async function submitVoice(raw){
  if(asking||applying)return;
  const text=raw.trim();if(!text)return;
@@ -259,17 +374,18 @@ async function submitVoice(raw){
   if(['discard actions','discard those actions','cancel actions'].includes(confirmation)){addMessage('user',text);question='';if($('#question'))$('#question').value='';discardProposals();return}
   notify('Say “apply actions” or “discard actions”, or use the buttons below.');return;
  }
- const c=conn;asking=true;voiceStatus='Working…';const history=core.chatHistory(conversation);addMessage('user',text);updateVoice();let reply='',command=null;
+ const c=conn,turn=++questionSequence;asking=true;voiceStatus='Working…';const history=core.chatHistory(conversation);addMessage('user',text);updateVoice();let reply='',command=null;
  try{
  command=core.parseCommand(text);
  if(command)reply=await executeAction(command);
- else{if(!conn)throw new Error('Connect your household in Sharing to ask ChatGPT.');const result=await request('/ask','POST',{question:text,history,context:assistantContext()},c);if(c!==conn)return;if(!result||typeof result.answer!=='string'||result.answer.length>12000)throw new Error('The family server returned an invalid answer. Try again.');const actions=core.validateProposals(result.actions);reply=result.answer;proposals=actions}
- if(c!==conn)return;answer=reply;addMessage('assistant',reply);voiceStatus='';question='';if($('#question'))$('#question').value='';if(speakReplies)say(reply)
- }catch(e){if(c!==conn)return;if(command&&(command.record_ids||command.record_id))proposals=[command];voiceStatus=e.message;addMessage('assistant',e.message);notify(e.message)}finally{asking=false;updateVoice()}
+ else{if(!conn)throw new Error('Connect your household in Sharing to ask ChatGPT.');activeQuestion={};updateVoice();const result=await request('/ask','POST',{question:text,history,context:assistantContext()},c,activeQuestion);if(c!==conn||turn!==questionSequence)return;if(!result||typeof result.answer!=='string'||result.answer.length>12000)throw new Error('The family server returned an invalid answer. Try again.');const actions=core.validateProposals(result.actions);reply=result.answer;proposals=actions}
+ if(c!==conn||turn!==questionSequence)return;answer=reply;addMessage('assistant',reply);voiceStatus='';if(question.trim()===text){question='';if($('#question'))$('#question').value=''}if(speakReplies)say(reply)
+ }catch(e){if(c!==conn||turn!==questionSequence)return;if(command&&(command.record_ids||command.record_id))proposals=[command];voiceStatus=e.message;addMessage('assistant',e.message);notify(e.message)}finally{if(turn===questionSequence){asking=false;activeQuestion=null;updateVoice()}}
 }
 function listen(){
  if(recognition){stopListening();voiceStatus='Microphone stopped.';updateVoice();return}
  if(asking||applying)return;
+ stopMicrophoneCheck();
  const Engine=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!Engine){voiceStatus='Use the microphone on your keyboard to dictate, then press Send.';updateVoice();if($('#question'))$('#question').focus();return}
  const fallback=' Type or use keyboard dictation in the question field, then press Send.';
@@ -282,9 +398,9 @@ function listen(){
   r.onaudiostart=()=>{if(recognition!==r)return;clearTimeout(recognitionTimeout);voiceStatus='Listening… Speak now; tap Stop listening to cancel.';updateVoice();recognitionTimeout=setTimeout(()=>finish('No completed speech was received. The browser speech service may be unavailable.'+fallback),30000)};
   r.onresult=e=>{
    if(recognition!==r)return;
-   let transcript='',final=e.results.length>0;
-   for(let i=0;i<e.results.length;i++){transcript+=e.results[i][0].transcript;final=final&&e.results[i].isFinal}
-   question=transcript.trim();if($('#question'))$('#question').value=question;
+   const fragments=[];let final=e.results.length>0;
+   for(let i=0;i<e.results.length;i++){fragments.push(e.results[i][0].transcript.trim());final=final&&e.results[i].isFinal}
+   question=fragments.filter(Boolean).join(' ');if($('#question'))$('#question').value=question;
    if(final&&question){const text=question;finish('');void submitVoice(text)}
   };
   r.onerror=e=>{
@@ -305,7 +421,30 @@ function listen(){
 }
 function stopListening(){
  clearTimeout(recognitionTimeout);recognitionTimeout=null;
- if(recognition){const r=recognition;recognition=null;r.onaudiostart=null;r.onresult=null;r.onerror=null;r.onend=null;try{if(r.abort)r.abort();else r.stop()}catch{}}
+ if(recognition){const r=recognition;recognition=null;r.onaudiostart=null;r.onresult=null;r.onerror=null;r.onend=null;try{if(r.abort)r.abort();else r.stop()}catch{try{r.stop()}catch{}}}
+}
+function stopMicrophoneCheck(message,dispose=false){if(microphoneCheck){microphoneCheck.stop(message);if(dispose)microphoneCheck=null}}
+function microphonePanel(){
+ if(recognition){stopListening();voiceStatus='Microphone stopped.';updateVoice()}
+ modal('<h2>Check your microphone</h2><p>Speak normally and watch the input meter. This check stays on this device: audio is not recorded or sent.</p><label>Input for this check<select id="micInput"><option value="">Browser default</option></select></label><p><small>The selection applies to this check. Talk to hub uses your browser’s speech input.</small></p><p id="micDevice" class="mic-support"></p><label for="micLevel">Microphone input level</label><meter id="micLevel" min="0" max="100" value="0" aria-label="Microphone input level"></meter><p id="micStatus" role="status">Press Start check to request microphone access. The check stops automatically after 30 seconds.</p><button class="primary" id="micCheckToggle" aria-pressed="false">Start check</button><p class="mic-support">'+((window.SpeechRecognition||window.webkitSpeechRecognition)?'This browser exposes speech recognition. If input activity is detected here but Talk to hub fails, check its speech-service error message.':'This browser does not expose speech recognition. Use keyboard dictation in the question field, then press Send.')+'</p>');
+ const revision=modalRevision;
+ if(!window.HubMicrophone){$('#micStatus').textContent='Microphone checks are unavailable. Reload Houseboard online to update its files.';$('#micCheckToggle').disabled=true;return}
+ microphoneCheck=window.HubMicrophone.createCheck({
+  mediaDevices:navigator.mediaDevices,AudioContext:window.AudioContext||window.webkitAudioContext,
+  onUpdate:status=>{
+   if(revision!==modalRevision||!$('#micStatus'))return;
+   setText($('#micStatus'),status.message);$('#micLevel').value=status.level;
+   setText($('#micDevice'),status.inputName?'Checking input: '+status.inputName:'');
+   $('#micCheckToggle').textContent=status.active?'Stop check':'Start check';$('#micCheckToggle').setAttribute('aria-pressed',String(status.active));$('#micInput').disabled=status.active;
+  },
+  onDevices:devices=>{
+   if(revision!==modalRevision||!$('#micInput'))return;
+   const input=$('#micInput'),selected=input.value;
+   input.innerHTML='<option value="">Browser default</option>'+devices.map(device=>'<option value="'+escapeHTML(device.id)+'">'+escapeHTML(device.label)+'</option>').join('');
+   input.value=devices.some(device=>device.id===selected)?selected:'';
+  }
+ });
+ void microphoneCheck.devices();
 }
 function layoutPanel(){
  modal('<h2>Home layout</h2><p>Choose which apps show controls on Home. Use Up or Down to reorder the apps.</p>'+layout.map(({id,widget},i)=>'<div class="choice"><strong>'+names[id]+'</strong><select aria-label="'+names[id]+' display" data-mode="'+id+'"><option '+(widget?'selected':'')+'>Widget</option><option '+(!widget?'selected':'')+'>Button</option></select><button data-move="'+i+',-1" '+(!i?'disabled':'')+'>Up</button><button data-move="'+i+',1" '+(i===layout.length-1?'disabled':'')+'>Down</button></div>').join(''))
@@ -320,31 +459,32 @@ async function ensureAwake(){
  finally{wakeBusy=false;updateWakeStatus()}
 }
 function updateOfflineStatus(){const status=$('#offlineStatus');if(status)status.textContent=offlineReady?'Dashboard saved for offline use. Shared lists are read-only until reconnected.':'Offline dashboard is not ready yet. Open Houseboard online in a supported browser first.'}
-function settingsPanel(){modal('<h2>Device settings</h2><label class="check-label"><input type="checkbox" id="keepAwake" '+(keepAwake?'checked':'')+' '+(!navigator.wakeLock?'disabled':'')+'> Keep the kitchen screen awake</label><p id="wakeStatus" role="status"></p><p id="offlineStatus" role="status"></p><h3>Device backup</h3><p>Back up shopping items, notes and favourites saved on this device. Household records, access keys, and conversations are excluded.</p><button id="exportBackup">Download device backup</button><label>Restore device backup<input type="file" id="importBackup" accept="application/json,.json"></label><small>Import merges new items into the device-only list. Existing items are preserved. Imported data is never uploaded to your family server.</small><p id="backupStatus" role="status"></p>');updateWakeStatus();updateOfflineStatus()}
+function settingsPanel(){modal('<h2>Device settings</h2><h3>Your name</h3><form id="authorProfile"><label>Name for notes<input id="profileName" maxlength="60" autocomplete="given-name" value="'+escapeHTML(noteAuthor)+'" required></label><button>Save name</button></form><small>This name is remembered on this device. Shared devices should select the person writing each note.</small><label class="check-label"><input type="checkbox" id="keepAwake" '+(keepAwake?'checked':'')+' '+(!navigator.wakeLock?'disabled':'')+'> Keep the kitchen screen awake</label><p id="wakeStatus" role="status"></p><p id="offlineStatus" role="status"></p><h3>Device backup</h3><p>Back up shopping items, notes and favourites saved on this device. Household records, access keys, and conversations are excluded.</p><button id="exportBackup">Download device backup</button><label>Restore device backup<input type="file" id="importBackup" accept="application/json,.json"></label><small>Import merges new items into the device-only list. Existing items are preserved. Imported data is never uploaded to your family server.</small><p id="backupStatus" role="status"></p>');updateWakeStatus();updateOfflineStatus()}
 $('#home').onclick=()=>location.hash='';$('#layout').onclick=layoutPanel;$('#connect').onclick=sharingPanel;$('#settings').onclick=settingsPanel;
-window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
-document.addEventListener('input',e=>{const f=e.target.closest('[data-add]');if(f)draft[f.dataset.add]=e.target.value;if(e.target.id==='question')question=e.target.value;if(e.target.id==='minutes')minuteField=e.target.value;if(e.target.id==='timerLabel')timerLabel=e.target.value});
+window.addEventListener('hashchange',()=>{if(recognition){stopListening();voiceStatus='Microphone stopped because you changed views.'}if(!$('#overlay').hidden)closeModal();render();window.scrollTo(0,0);$('#title').focus()});
+document.addEventListener('input',e=>{const f=e.target.closest('[data-add]');if(e.target.id==='noteAuthor')noteAuthor=e.target.value;else if(f)draft[f.dataset.add]=e.target.value;if(e.target.dataset.listSearch&&Object.prototype.hasOwnProperty.call(listSearch,e.target.dataset.listSearch)){listSearch[e.target.dataset.listSearch]=e.target.value;refreshLists()}if(e.target.id==='question')question=e.target.value;if(e.target.id==='minutes')minuteField=e.target.value;if(e.target.id==='timerLabel')timerLabel=e.target.value});
 document.addEventListener('change',async e=>{
  if(e.target.id==='keepAwake'){keepAwake=e.target.checked;save('keepAwake',keepAwake);wakeMessage='';if(!keepAwake&&wakeLock){await wakeLock.release();wakeLock=null}await ensureAwake()}
  if(e.target.id==='shoppingFilter'){shoppingFilter=e.target.value;refreshLists()}
  if(e.target.id==='speakReplies'){speakReplies=e.target.checked;save('speakReplies',speakReplies);if(!speakReplies&&window.speechSynthesis)speechSynthesis.cancel()}
  if(e.target.id==='showKey')$('#key').type=e.target.checked?'text':'password';
  if(e.target.id==='importBackup'){
-  const status=$('#backupStatus');
+  const input=e.target,status=$('#backupStatus');
   try{
-   const file=e.target.files[0];if(!file)return;if(file.size>160*1024*1024)throw new Error('Choose a backup smaller than 160 MB.');
+   const file=input.files[0];if(!file)return;if(file.size>160*1024*1024)throw new Error('Choose a backup smaller than 160 MB.');
    const backup=JSON.parse(await file.text()),imported=core.validateBackup(backup),all=readDeviceRecords();if(deviceRecordsError)throw new Error(deviceRecordsError);const ids=new Set(all.map(record=>record.id));
    const additions=imported.filter(record=>!ids.has(record.id));if(additions.length+all.length>5000)throw new Error('Import would exceed 5000 device items. Nothing was imported.');save('records',[...additions,...all]);
    favourites=core.normaliseFavourites([...favourites,...(backup.favourites||[])]);save('favourites',favourites);
    if(!conn)records=readDeviceRecords();refreshLists();
    status.textContent='Imported '+additions.length+' new device-only items. '+(imported.length-additions.length)+' existing items skipped.';
   }catch(error){status.textContent=error instanceof SyntaxError?'That file is not valid JSON. Nothing was imported.':error.message}
-  e.target.value='';
+  input.value='';
+  return;
  }
  if(e.target.dataset.mode){layout.find(x=>x.id===e.target.dataset.mode).widget=e.target.value==='Widget';save('layout',layout);render()}
  if(e.target.dataset.check){const r=records.find(x=>x.id===e.target.dataset.check);if(!r)return;const checked=e.target.checked;e.target.disabled=true;try{await mutate('PUT',{...r,done:+checked})}catch(err){notify(err.message)}finally{const list=$('#list-shopping');if(list)list._html=null;refreshLists()}}
 });
-let editing=null,editingTimer=null;
+let editing=null,editingTimer=null,deleting=null;
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  try{
@@ -352,6 +492,9 @@ document.addEventListener('click',async e=>{
  if(b.id==='openTimers')location.hash='timer';
  if(b.id==='manageFavourites')favouritesPanel();
  if(b.id==='commandHelp')commandsPanel();
+ if(b.id==='microphoneHelp')microphonePanel();
+ if(b.id==='micCheckToggle'&&microphoneCheck){if(microphoneCheck.isActive())microphoneCheck.stop();else void microphoneCheck.start($('#micInput').value)}
+ if(b.dataset.clearSearch&&Object.prototype.hasOwnProperty.call(listSearch,b.dataset.clearSearch)){const id=b.dataset.clearSearch;listSearch[id]='';const input=$('#search-'+id);if(input){input.value='';input.focus()}refreshLists()}
  if('commandSuggestion' in b.dataset){question=commandExamples[Number(b.dataset.commandSuggestion)]||'';closeModal();if($('#question')){$('#question').value=question;$('#question').focus()}}
  if('favouriteRemove' in b.dataset){favourites.splice(Number(b.dataset.favouriteRemove),1);save('favourites',favourites);refreshLists();favouritesPanel()}
  if(b.dataset.favouriteSave){const record=records.find(record=>record.id===b.dataset.favouriteSave);if(record){const i=favouriteIndex(record.text);if(i>=0)favourites.splice(i,1);else{if(favourites.length>=20)throw new Error('You can save up to 20 favourites. Remove one before adding another.');favourites.push(record.text)}save('favourites',favourites);refreshLists()}}
@@ -359,11 +502,13 @@ document.addEventListener('click',async e=>{
   const text=favourites[Number(b.dataset.favouriteAdd)];if(!text)return;
   if(favouritePending.has(text))return;
   if(records.some(record=>record.kind==='shopping'&&!record.done&&record.text.toLowerCase()===text.toLowerCase())){notify(text+' is already on the to-buy list.');return}
-  favouritePending.add(text);b.disabled=true;try{await mutate('POST',{id:newId(),kind:'shopping',text,done:0});notify('Added '+text+'.')}finally{favouritePending.delete(text);b.disabled=false}
+  favouritePending.add(text);b.disabled=true;try{await mutate('POST',{id:newId(),kind:'shopping',text,done:0});notify('Added '+text+'.')}finally{favouritePending.delete(text);updateSyncStatus()}
  }
  if(b.dataset.move){const [i,d]=b.dataset.move.split(',').map(Number);[layout[i],layout[i+d]]=[layout[i+d],layout[i]];save('layout',layout);layoutPanel();render()}
  if(b.dataset.preset){minuteField=b.dataset.preset;$('#minutes').value=minuteField;start(Number(minuteField)*60000)}
  if(b.dataset.timerToggle){const timer=timers.find(timer=>timer.id===b.dataset.timerToggle);if(timer)controlTimer(timer,timer.state==='running'?'pause':'resume')}
+ if(b.dataset.timerExtend){const timer=timers.find(timer=>timer.id===b.dataset.timerExtend);if(timer)extendTimer(timer)}
+ if(b.dataset.timerRepeat){const timer=timers.find(timer=>timer.id===b.dataset.timerRepeat);if(timer)repeatTimer(timer)}
  if(b.dataset.timerRemove){timers=timers.filter(timer=>timer.id!==b.dataset.timerRemove);persistTimers()}
  if(b.dataset.timerEdit){const timer=timers.find(timer=>timer.id===b.dataset.timerEdit);if(timer){editingTimer={id:timer.id,revision:timer.revision};modal('<h2>Rename timer</h2><form id="editTimer"><label>Timer name<input id="editTimerLabel" maxlength="80" required></label><button class="primary">Save timer name</button></form>');$('#editTimerLabel').value=timer.label}}
  if(b.id==='dismiss'){timers=timers.filter(timer=>timer.state!=='finished');persistTimers()}
@@ -371,6 +516,10 @@ document.addEventListener('click',async e=>{
  if(b.id==='retrySync'){b.disabled=true;try{await sync()}finally{b.disabled=false}}
  if(b.id==='talk')listen();if(b.id==='repeat')say(answer);
  if(b.id==='clearChat'){stopListening();conversation=[];proposals=[];answer='';voiceStatus='';if(window.speechSynthesis)speechSynthesis.cancel();updateVoice()}
+ if(b.id==='cancelQuestion')cancelQuestion();
+ if(b.id==='undoDelete')await undoDelete();
+ if(b.id==='dismissUndo'){lastDeletion=null;updateUndoDelete()}
+ if(b.id==='cancelDelete')closeModal();
  if(b.id==='discardActions')discardProposals();
  if(b.id==='applyActions')await applyProposals();
  if(b.id==='exportBackup'){
@@ -379,25 +528,49 @@ document.addEventListener('click',async e=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='houseboard-device-'+new Date().toISOString().slice(0,10)+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  if(b.dataset.edit){editing={...records.find(x=>x.id===b.dataset.edit)};modal('<h2>Edit '+(editing.kind==='notes'?'note':'shopping item')+'</h2><form id="editRecord"><label>'+(editing.kind==='notes'?'Note':'Shopping item')+'<textarea id="editText" maxlength="'+(editing.kind==='notes'?5000:160)+'" rows="'+(editing.kind==='notes'?6:2)+'" required></textarea></label><button class="primary">Save changes</button></form>');$('#editText').value=editing.text}
- if(b.dataset.delete){const r=records.find(x=>x.id===b.dataset.delete);if(r&&confirm('Delete this '+(r.kind==='notes'?'note':'shopping item')+'?'))await mutate('DELETE',r)}
+ if(b.dataset.delete){
+  const record=records.find(item=>item.id===b.dataset.delete);
+  if(record){deleting={...record};const kind=record.kind==='notes'?'note':'shopping item';modal('<h2>Delete '+(conn?'shared ':'')+kind+'?</h2><p>'+(conn?'This removes it from the household list on every connected device.':'This removes it from this device’s list.')+' You can undo the last deletion while this page stays open.</p><blockquote class="delete-preview">'+escapeHTML(record.text)+'</blockquote><form id="deleteRecord" class="row"><button class="danger">Delete '+kind+'</button><button type="button" id="cancelDelete">Keep '+kind+'</button></form>')}
+ }
  if(b.id==='disconnect'){stopListening();conn=null;save('connection',null);records=readDeviceRecords();online=false;answer='';question='';voiceStatus='';conversation=[];proposals=[];closeModal();render()}
  }catch(err){notify(err.message)}
 });
 document.addEventListener('submit',async e=>{
- e.preventDefault();const f=e.target,btn=f.querySelector('button');if(btn.disabled)return;btn.disabled=true;
+ e.preventDefault();const f=e.target,btn=f.querySelector('button'),formKey=f.dataset.add?'add:'+f.dataset.add:modalRevision+':'+f.id;
+ if(!btn||btn.disabled||pendingForms.has(formKey))return;
+ const revision=modalRevision,originalButtonText=btn.textContent,targetConnection=conn;
+ pendingForms.add(formKey);btn.disabled=true;if(f.id!=='askForm')btn.textContent=f.id==='connection'?'Connecting…':f.id==='deleteRecord'?'Deleting…':'Saving…';
+ if($('#dialogError')&&revision===modalRevision)$('#dialogError').textContent='';
  try{
- if(f.dataset.add){const kind=f.dataset.add,input=f.querySelector('input,textarea'),text=input.value.trim();if(!text)return;await mutate('POST',{id:newId(),kind,text,done:0});if(input.value.trim()===text){draft[kind]='';input.value=''}}
- if(f.id==='editRecord'){const text=$('#editText').value.trim();if(!text)throw new Error('Enter some text before saving.');await mutate('PUT',{...editing,text});closeModal()}
+ if(f.dataset.add){
+  const kind=f.dataset.add,input=f.querySelector('input,textarea'),text=input.value.trim(),submittedDraft=draft[kind];if(!text)return;
+  const author=kind==='notes'?requireNoteAuthor():null;
+  let attempt=addAttempts.get(kind);
+  if(!attempt||attempt.connection!==conn||attempt.text!==text||attempt.author!==author){attempt={connection:conn,text,id:newId(),author,created:Date.now()};addAttempts.set(kind,attempt)}
+  await mutate('POST',{id:attempt.id,kind,text,done:0,...(kind==='notes'?{author:attempt.author,created:attempt.created}:{})});
+  if(targetConnection===conn){addAttempts.delete(kind);if(input.value.trim()===text&&draft[kind]===submittedDraft){draft[kind]='';input.value='';const current=$('[data-add="'+kind+'"] input,[data-add="'+kind+'"] textarea');if(current&&current.value.trim()===text)current.value=''}notify(kind==='notes'?'Note saved.':'Added '+text+'.')}
+ }
+ if(f.id==='editRecord'){const text=$('#editText').value.trim();if(!text)throw new Error('Enter some text before saving.');await mutate('PUT',{...editing,text});if(revision===modalRevision)closeModal();if(targetConnection===conn)notify('Changes saved.')}
+ if(f.id==='authorProfile'){requireNoteAuthor($('#profileName').value);closeModal();render();notify('Your note author name was saved on this device.')}
+ if(f.id==='deleteRecord'){
+  const record={...deleting};await mutate('DELETE',record);
+  if(targetConnection===conn){lastDeletion={record,connection:conn,restoreId:newId(),restoring:false};updateUndoDelete();if(revision===modalRevision){closeModal();$('#undoDelete').focus()}}
+ }
  if(f.id==='timerForm')start(Number(minuteField)*60000);
- if(f.id==='editTimer'){const timer=timers.find(timer=>timer.id===editingTimer.id),label=$('#editTimerLabel').value.trim();if(!timer||timer.revision!==editingTimer.revision)throw new Error('That timer changed. Open it again.');if(!label)throw new Error('Enter a timer name.');timer.label=label;timer.revision++;persistTimers();closeModal()}
+ if(f.id==='editTimer'){const timer=timers.find(timer=>timer.id===editingTimer.id),label=$('#editTimerLabel').value.trim();if(!timer||timer.revision!==editingTimer.revision)throw new Error('That timer changed. Open it again.');if(!label)throw new Error('Enter a timer name.');timer.label=label;timer.revision++;persistTimers();if(revision===modalRevision)closeModal()}
  if(f.id==='connection'){
  const url=new URL($('#url').value);if(!['http:','https:'].includes(url.protocol)||(url.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(url.hostname))||url.username||url.password)throw new Error('Use the HTTPS address of your own Worker.');
  if(!$('#key').value)throw new Error('Enter your family access key.');
  const key=$('#key').value,c={url:url.origin,key,cacheId:conn&&conn.url===url.origin&&conn.key===key?conn.cacheId:newId()};const rows=core.validateRecords(await request('/records','GET',null,c));
+ if(revision!==modalRevision||targetConnection!==conn)return;
  stopListening();conn=c;online=true;records=rows;connectionError='';lastSynced=Date.now();save('connection',conn);cacheHousehold();conversation=[];proposals=[];answer='';closeModal();render();notify('Connected to your family hub.')
  }
  if(f.id==='askForm')await submitVoice(question);
- }catch(err){if(f.id==='connection')$('#connStatus').textContent=err.message;else notify(err.message)}finally{btn.disabled=false}
+ }catch(err){
+  if(f.id==='connection'){if(revision===modalRevision&&$('#connStatus'))$('#connStatus').textContent=err.message}
+  else if(['editRecord','editTimer','deleteRecord'].includes(f.id)&&revision===modalRevision&&$('#dialogError'))$('#dialogError').textContent=err.message;
+  else if(targetConnection===conn)notify(err.message);
+ }finally{pendingForms.delete(formKey);btn.disabled=false;btn.textContent=originalButtonText;updateSyncStatus();if(f.id==='askForm')updateVoice()}
 });
 window.addEventListener('storage',async e=>{if(e.key&&e.key.startsWith('houseboard:'))storage.forget(e.key.slice(11));if(e.key==='houseboard:connection'){
  const next=read('connection',null);
@@ -407,8 +580,8 @@ window.addEventListener('storage',async e=>{if(e.key&&e.key.startsWith('houseboa
  }if(e.key==='houseboard:timers'){timers=core.restoreTimers(read('timers',[]),null,newId);renderTimers();tick()}if(e.key==='houseboard:favourites'){favourites=core.normaliseFavourites(read('favourites',[]));refreshLists()}if(e.key==='houseboard:records'&&!conn){records=readDeviceRecords();refreshLists()}});
 window.addEventListener('online',()=>{void sync()});
 window.addEventListener('offline',()=>{if(conn){online=false;connectionError='This device is offline.';refreshLists()}});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&recognition){stopListening();voiceStatus='Microphone stopped because Houseboard is hidden.';updateVoice()}if(!document.hidden){tick();void sync();void ensureAwake()}});
-window.addEventListener('pagehide',()=>stopListening());
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopMicrophoneCheck('Microphone check stopped because Houseboard is hidden.');if(recognition){stopListening();voiceStatus='Microphone stopped because Houseboard is hidden.';updateVoice()}}if(!document.hidden){tick();void sync();void ensureAwake()}});
+window.addEventListener('pagehide',()=>{stopListening();stopMicrophoneCheck()});
 render();void sync();void ensureAwake();setInterval(async()=>{if(document.hidden||pollBusy)return;pollBusy=true;try{await sync()}finally{pollBusy=false}},6000);setInterval(tick,400);
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{offlineReady=true;updateOfflineStatus()}).catch(()=>{offlineReady=false;updateOfflineStatus()})}
 

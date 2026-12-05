@@ -13,6 +13,10 @@ A calm, touch-friendly household dashboard for an iPad in the kitchen and phones
 
 ## Current milestone status
 
+Family notes now carry an entered author name and creation timestamp. Text edits preserve attribution; historical metadata is retained where it exists, with missing authors/times explicitly unknown. Shared creation is gated on the updated Worker and one-time D1 author-column migration; source and migration are tested, production activation requires release authorization.
+
+Current sprint improvements: stable manual save retries and dialog ownership, preservation of newer drafts during slow requests, searchable shopping/notes, deletion preview/Undo, larger touch targets and responsive record actions. Device-local microphone diagnostics, cancellation of pending assistant questions, timer extension/repeat and common fractional timer durations are implemented. Live speech transcription remains separate from audio capture. A reusable verification command and CI workflow cover assets, syntax and behavior; visual/device acceptance remains open.
+
 The laptop voice recovery update adds immediate microphone cancellation, bounded startup/listening sessions, interim dictation previews and specific browser speech-service errors. Physical laptop microphone transcription remains a device acceptance check; keyboard dictation remains available.
 
 Everyday essentials, conversational action proposals and offline foundations are implemented locally. This includes named concurrent timers, shopping filters/edits/favourites, backup/restore, command discovery, bounded conversation context and recovery from interrupted writes. Browser verification uses an isolated demo; real OpenAI and kitchen-device acceptance remain the next release gate. See `VERIFICATION.md` for evidence and limits.
@@ -26,5 +30,7 @@ Everyday essentials, conversational action proposals and offline foundations are
 5. **Household expansion:** recurring routines, chores, reminders, calendar integrations, family profiles, and configurable widgets based on actual household use.
 
 ## Boundaries
+
+For future app expansion, investigate [Runtipi's app store](https://runtipi.io/docs/learn/apps-and-app-store) for installing existing hosted services, [Homarr](https://homarr.dev/docs/) for arranging apps/widgets, and [Home Assistant Marketplace](https://www.home-assistant.io/blog/2026/11/04/release-202611) for smart-home integrations/cards. These are separate hosting choices, not drop-in app installers for the current GitHub Pages frontend. A lightweight Houseboard Apps launcher can link existing services without replacing the household-specific features.
 
 No always-listening microphone, arbitrary assistant code execution, automatic purchases, or client-side OpenAI secrets. Real voice/model integration requires configured server credentials. Local mocks are verification tools, not a working hosted integration.

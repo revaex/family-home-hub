@@ -1,5 +1,27 @@
 # Verification and handover
 
+## 2026-12-06 authored family notes
+
+- `node scripts/verify.mjs`: 77 tests passed, zero failed, 18 JavaScript files syntax-checked and 9 public asset/cache URLs checked. The cache/application assets move to v6.
+- A real SQLite migration test preserves existing note timestamps and null historical authors, then verifies new server timestamps ignore caller dates, author/date cannot be altered by text edits, same-author retries are idempotent and different-author replays conflict.
+- App/core coverage verifies manual and voice authors, preservation through local edits/reload/backups, missing-name validation, escaped metadata rendering and legacy unknown labels. An older Worker is rejected before a new shared note POST can silently lose attribution.
+- Live D1 migration and Worker deployment are not part of the Git push authorization. They must be activated for new shared notes; existing shared notes remain accessible. Device-only authored notes require no backend change.
+- Authored-note DOM checks passed the actual name/body inputs, escaped metadata display, preservation after editing, exported metadata, profile changes and voice-created notes. The updated stylesheet's 402 declaration values validated. Worker dry-run bundling succeeded; a read-only production schema probe confirmed `author` is absent, so the migration is genuinely required. No live schema change or deployment was performed during these checks.
+
+## 2026-12-05 development sprint
+
+- Started 23:03:38 Australia/Sydney; requested duration 60 minutes, implementation cutoff 23:58:38, handover due 00:03:38 on 6 December.
+- Local changes only. The pre-existing Worker configuration edit is preserved; no production credentials, live household data, deployment or remote push were used for sprint verification.
+- Complete verification passed on Windows with the installed Node 26.14.0 and an official checksum-verified temporary Node 24.23.0 runtime: **72 tests passed, zero failed**, **17 JavaScript syntax checks**, and **9 public asset/cache URLs**. The verification CLI also ran successfully from outside the repository. The workflow YAML parsed with its expected read-only permissions and OS/Node matrix; Linux and hosted CI execution remain unverified.
+- Run `node scripts/verify.mjs` to check all public assets/cache versions, JavaScript syntax and behavioral tests. The new GitHub Actions workflow is prepared for Node 24/26 on Windows/Linux; hosted execution has not run.
+- Regression evidence covers pending-write control locks, idempotent manual Add/Undo retries, dialog ownership, preserved new drafts, cancellation of slow questions and rejection of late replies, search/filter composition, safe note/query rendering, deletion review/conflicts/Undo, microphone cleanup, keyboard focus, timer extensions/repeat and fractional-duration commands.
+- Keyboard handler and DOM-simulation checks cover disabled/hidden focus targets, recovery of escaped dialog focus, restoration to replacement edit controls, retained timer-button focus after rendering, and focus returning to the question field on cancellation. Native screen-reader/keyboard acceptance remains a device/browser check.
+- Temporary CSS validation parsed the stylesheet and validated all 388 declaration values. Ordinary button-edge contrast against its dark fill increased from 2.31:1 to 3.49:1. This does not establish full accessibility compliance or a rendered-layout result. `git diff --check` and whitespace checks for new files passed.
+- DOM integration used a temporary parser outside the frontend dependency tree. It exercised actual forms and event handlers for shopping add/search/filter/favourites/edit/delete/Undo, notes, timer extension/repeat, typed commands, microphone fallback, command discovery, backup export/import and settings. This was not a layout-capable browser.
+- The actual Worker handler and in-memory SQLite were connected to that DOM by direct request dispatch: connecting opened an empty shared list, suggestions caused no writes before Apply, Apply created expected shopping/note records and a device timer, and disconnect restored unchanged device-only records. Assistant responses were simulated. No live OpenAI request or household data was used.
+- A localhost TCP verification probe could not connect to the demo listener; no browser-to-server transport success is claimed. Native browser verification was stopped because the tool does not support URL policy enforcement for the available Windows browser; the preferred node-repl initialization also failed after retry/reset. Current visual layouts, actual permission prompts, physical microphone/speaker behavior and live OpenAI acceptance remain unverified.
+- Microphone-check behavior follows the browser's [getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia), [device enumeration](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/enumerateDevices) and [track-stop](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop) APIs. Tests validate bounded capture, silence/activity, unsupported/denied input, stalled/late permission results, old-session isolation, cleanup and page/dialog lifecycle. They do not prove physical speech recognition.
+
 ## 2026-12-05 laptop voice recovery
 
 - `node --test`: 37 passed, zero failed. JavaScript syntax checks passed for the app, core, service worker, Worker, assistant module, demo server and app-state tests. `git diff --check` passed.

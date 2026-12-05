@@ -9,6 +9,15 @@ test('spoken and typed durations support compound units and reject ambiguous or 
   for (const text of ['-5 minutes','-five minutes','0 seconds','25 hours','5 minutes tomorrow','five','Infinity hours']) assert.equal(core.parseDuration(text), null, text);
 });
 
+test('common fractional durations and timer extensions work without guessing incomplete phrases',()=>{
+  const cases={'half an hour':1800000,'half-an-hour':1800000,'a quarter of an hour':900000,'one and a half hours':5400000,'one-and-a-half hours':5400000,'one hour and a half':5400000,'an hour and fifteen minutes':4500000,'half a minute':30000,'hour':3600000};
+  for(const [text,duration] of Object.entries(cases))assert.equal(core.parseDuration(text),duration,text);
+  for(const text of ['-half an hour','-half-an-hour','-one and a half hours','half','quarter','an hour tomorrow','three quarters','one and a half days'])assert.equal(core.parseDuration(text),null,text);
+  assert.deepEqual(core.parseCommand('Start a timer for half an hour called Roast'),{type:'start_timer',duration_seconds:1800,label:'Roast'});
+  assert.deepEqual(core.parseCommand('Add one minute to the Pasta timer'),{type:'extend_timer',duration_seconds:60,label:'Pasta'});
+  assert.deepEqual(core.parseCommand('Add half a minute to the timer'),{type:'extend_timer',duration_seconds:30,label:null});
+});
+
 test('storage failure retains page-local changes instead of claiming durable persistence',()=>{
   const values=new Map();let fail=false,warnings=0;
   const store=core.createStorage(()=>({getItem:key=>values.get(key)||null,setItem(key,value){if(fail)throw Error('Quota exceeded');values.set(key,value)}}),()=>warnings++);
@@ -77,4 +86,15 @@ test('backup validation strips unknown fields, rejects duplicates and does not a
   assert.deepEqual(core.validateBackup(backup),[{id:record.id,kind:'shopping',text:'Milk',done:0,version:1}]);
   assert.throws(()=>core.validateBackup({...backup,records:[record,record]}),/duplicate/);
   assert.throws(()=>core.validateBackup({...backup,records:[{...record,text:''}]}),/invalid/);
+});
+
+test('note author and creation metadata survive validation and backups without inventing legacy metadata',()=>{
+  const note={id:'metadata-note-123',kind:'notes',text:'Bring bags',done:0,version:4,author:' Alice ',created:1796472000000};
+  const validated=core.validateRecords([note])[0];
+  assert.equal(validated.author,'Alice');assert.equal(validated.created,note.created);assert.equal(validated.version,4);
+  const backup=core.validateBackup({format:'houseboard-device-backup',version:1,records:[validated]})[0];
+  assert.equal(backup.author,'Alice');assert.equal(backup.created,note.created);assert.equal(backup.version,1);
+  const legacy=core.validateRecords([{id:'legacy-note-123',kind:'notes',text:'Old',done:0,version:1}])[0];
+  assert.equal(legacy.author,undefined);assert.equal(legacy.created,undefined);
+  for(const fields of [{author:''},{author:'x'.repeat(61)},{author:'A\nB'},{created:'yesterday'},{created:-1}])assert.throws(()=>core.validateRecords([{...note,...fields}]));
 });

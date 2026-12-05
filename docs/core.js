@@ -18,7 +18,14 @@
       .replace(/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/g, word => String(numberWords[word]));
   }
   function parseDuration(raw) {
-    const numbers=normaliseNumbers(raw);
+    const units='(hours?|hrs?|minutes?|mins?|seconds?|secs?)';
+    const numbers=normaliseNumbers(raw).trim().replace(/([a-z0-9])-(?=[a-z0-9])/g,'$1 ')
+      .replace(/^(hour|minute|second)(?=$|\s+and\s+(?:a\s+)?half\b)/,'1 $1')
+      .replace(new RegExp('\\b(\\d+(?:\\.\\d+)?)\\s+and\\s+(?:a\\s+)?half\\s+'+units+'\\b','g'),(_,number,unit)=>(Number(number)+0.5)+' '+unit)
+      .replace(new RegExp('\\b(\\d+(?:\\.\\d+)?)\\s+'+units+'\\s+and\\s+(?:a\\s+)?half\\b','g'),(_,number,unit)=>(Number(number)+0.5)+' '+unit)
+      .replace(new RegExp('\\bhalf\\s+(?:of\\s+)?(?:an?\\s+)?'+units+'\\b','g'),'0.5 $1')
+      .replace(new RegExp('\\b(?:a\\s+)?quarter\\s+(?:of\\s+)?(?:an?\\s+)?'+units+'\\b','g'),'0.25 $1')
+      .replace(new RegExp('\\ban?\\s+'+units+'\\b','g'),'1 $1');
     if (/(?:^|\s)-\s*\d/.test(numbers)) return null;
     const text = numbers.replace(/-/g, ' ').replace(/\band\b/g, ' ').trim();
     const re = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/g;
@@ -39,6 +46,8 @@
     if (/^(?:what timers are (?:running|active)|(?:read|show|list)(?: me)? (?:the |my |our )?timers|timer status)$/i.test(text)) return {type:'read_timers'};
     m = text.match(/^mark\s+(.+?)\s+(?:as\s+)?(?:bought|purchased)$/i);
     if(m)return {type:'complete_shopping_by_name',text:m[1].trim()};
+    m = text.match(/^add\s+(.+?)\s+to\s+(?:(?:the|my)\s+)?(?:(.+?)\s+)?timer$/i);
+    if(m){const duration=parseDuration(m[1]);if(duration!==null)return {type:'extend_timer',duration_seconds:duration/1000,label:m[2]||null}}
     m = text.match(/^(pause|resume|cancel|stop)\s+(?:(?:the|my)\s+)?(?:(.+?)\s+)?timer$/i);
     if (m) return {type:'control_timer',operation:m[1].toLowerCase()==='stop'?'cancel':m[1].toLowerCase(),label:m[2]||null};
     m = text.match(/^(?:set|start)\s+(?:a |an )?(.+?)\s+timer(?:\s+(?:called|named)\s+(.+))?$/i);
@@ -67,7 +76,11 @@
   function restoreTimers(saved, legacy, makeId) {
     if (Array.isArray(saved)) {
       const seen = new Set();
-      return saved.filter(timer => {if(!validTimer(timer)||seen.has(timer.id))return false;seen.add(timer.id);return true}).slice(0,20).map(timer=>({...timer,revision:Number.isInteger(timer.revision)&&timer.revision>=0?timer.revision:0}));
+      return saved.filter(timer => {if(!validTimer(timer)||seen.has(timer.id))return false;seen.add(timer.id);return true}).slice(0,20).map(timer=>{
+        const restored={...timer,revision:Number.isInteger(timer.revision)&&timer.revision>=0?timer.revision:0};
+        if(!Number.isFinite(restored.duration_ms)||restored.duration_ms<1000||restored.duration_ms>MAX_DURATION)delete restored.duration_ms;
+        return restored;
+      });
     }
     if (!legacy || !['running','paused','finished'].includes(legacy.state)) return [];
     const timer = {...legacy, id:makeId(), label:'Kitchen timer',revision:0};
@@ -82,7 +95,18 @@
           !['shopping','notes'].includes(record.kind) || typeof record.text !== 'string' || !record.text.trim() ||
           record.text.length > (record.kind === 'shopping' ? 160 : 5000) || ![0,1].includes(record.done)) throw new Error('This backup contains invalid or duplicate records. Nothing was imported.');
       seen.add(record.id);
-      return {id:record.id, kind:record.kind, text:record.text.trim(), done:record.done, version:1};
+      const clean={id:record.id, kind:record.kind, text:record.text.trim(), done:record.done, version:1};
+      if(record.kind==='notes'){
+        if(record.author!==undefined&&record.author!==null){
+          if(typeof record.author!=='string'||!record.author.trim()||record.author.trim().length>60||/[\u0000-\u001f\u007f]/.test(record.author))throw new Error('This note has an invalid author. Nothing was imported.');
+          clean.author=record.author.trim();
+        }
+        if(record.created!==undefined&&record.created!==null){
+          if(!Number.isSafeInteger(record.created)||record.created<0||record.created>8640000000000000)throw new Error('This note has an invalid creation time. Nothing was imported.');
+          clean.created=record.created;
+        }
+      }
+      return clean;
     });
     return records;
   }

@@ -7,11 +7,42 @@ An iPad kitchen dashboard with four apps. Each works as a live home-screen widge
 Unzip the project. In the folder containing this README run `python -m http.server 8000 --directory docs` (use `python3` if needed). Open http://localhost:8000. No build or package install is needed for the front end.
 
 1. Choose **Layout** to reorder apps or switch between widgets and compact buttons. Tap **Expand** or an app button for its own screen.
-2. Name a timer (for example **Pasta**), start it, then start another. Pause, resume, rename or remove each independently. The next running timer stays visible while using other apps in the hub. Deadlines survive refreshing; the original single timer migrates automatically. Safari may suspend background pages: keep the hub open, awake and audible for kitchen alarms. Restoring the page shows expired timers by name. **Settings → Keep the kitchen screen awake** requests a screen wake lock where supported; device battery settings may still release it. **Test sound** lets you check volume.
-3. Add a shopping item, edit it, tick it off, and switch between **To buy**, **Purchased**, and **All items**. Write or edit a note. **Device only** means the data is saved in that browser. Connecting a household opens a separate shared list; disconnecting restores the device-only items. Tap ☆ to save an item as a device favourite, then use its quick-add button next time. **Manage favourites** removes shortcuts without changing your list. **Settings** can export/import device-only shopping, notes and favourites without exporting credentials.
-4. Tap **Talk to hub** and say “add milk to the shopping list”, “set a five minute timer called Tea”, “pause the Tea timer”, “what is on my shopping list?”, or “note buy coffee beans”. These built-in commands also work without OpenAI. When prompted, allow microphone access. General questions are sent to OpenAI when the household server is connected. Recent conversation, the server's shopping snapshot and this device's timers provide context for follow-up questions. **Commands** provides editable examples without sending them automatically. Chat history stays in page memory and is cleared by **Clear chat**, refresh, or changing households.
-5. More flexible requests can produce **Suggested household actions**: review them, then tap **Apply actions** or say “apply actions”. Say “discard actions” to cancel outstanding proposals. Confirmed actions update the actual list/notes/timers. If a batch partially fails, only outstanding actions remain for retry. **Speak replies** controls automatic playback; **Read answer** repeats the last reply. With limited speech recognition support, use keyboard dictation in the question field and press **Send**. **Open ChatGPT** opens the regular ChatGPT service using your own sign-in.
+2. Name a timer (for example **Pasta**), start it, then start another. Pause, resume, rename or remove each independently. Use **+1 min** to extend a running or paused timer. Finished timers created with the updated app offer **Repeat** at the displayed starting duration; extending a timer does not change that repeat duration. The next running timer stays visible while using other apps in the hub. Deadlines survive refreshing; the original single timer migrates automatically. Safari may suspend background pages: keep the hub open, awake and audible for kitchen alarms. Restoring the page shows expired timers by name. **Settings → Keep the kitchen screen awake** requests a screen wake lock where supported; device battery settings may still release it. **Test sound** lets you check volume.
+3. Add a shopping item, edit it, tick it off, and switch between **To buy**, **Purchased**, and **All items**. Write or edit a note. Search either list with **Find an item** or **Find a note**; shopping search combines with the purchased filter. **Delete** shows a preview first, and **Undo deletion** restores a copy of the last deleted record while this page stays open. Undo is cleared when the household changes or another deletion replaces it. **Device only** means the data is saved in that browser. Connecting a household opens a separate shared list; disconnecting restores the device-only items. Tap ☆ to save an item as a device favourite, then use its quick-add button next time. **Manage favourites** removes shortcuts without changing your list. **Settings** can export/import device-only shopping, notes and favourites without exporting credentials.
+4. Tap **Talk to hub** and say “add milk to the shopping list”, “set a five minute timer called Tea”, “pause the Tea timer”, “what is on my shopping list?”, “add one minute to the Tea timer”, or “note buy coffee beans”. Durations such as “half an hour” and “one and a half hours” also work. These built-in commands also work without OpenAI. When prompted, allow microphone access. General questions are sent to OpenAI when the household server is connected. Recent conversation, the server's shopping snapshot and this device's timers provide context for follow-up questions. **Commands** provides editable examples without sending them automatically. Chat history stays in page memory and is cleared by **Clear chat**, refresh, or changing households.
+5. More flexible requests can produce **Suggested household actions**: review them, then tap **Apply actions** or say “apply actions”. Say “discard actions” to cancel outstanding proposals. Confirmed actions update the actual list/notes/timers. If a batch partially fails, only outstanding actions remain for retry. **Cancel question** stops waiting for a pending ChatGPT answer and keeps the question available to edit or retry. Late answers are ignored; this control does not cancel household writes. **Speak replies** controls automatic playback; **Read answer** repeats the last reply. With limited speech recognition support, use keyboard dictation in the question field and press **Send**. **Open ChatGPT** opens the regular ChatGPT service using your own sign-in.
 6. Open the dashboard online once to save its app shell for offline use. If the family server becomes unavailable, the last synced household list remains readable with a timestamp; writes are disabled until reconnected. **Retry connection** retries immediately. Local timers still work. This is a read-only cache, not an offline write queue.
+
+## Family note authors and dates
+
+Enter **Your name** when adding a family note. It is remembered on this device and can also be changed in **Settings → Your name** for voice-created notes. On a shared kitchen device, choose the person writing the note. This is a chosen display name, not a separate login.
+
+Notes display their original author and creation date/time in the viewing device's timezone. Editing the text keeps that metadata unchanged. Backups and cached lists retain it. Older notes show their existing server timestamp where available; missing names/times are labelled as unrecorded. Undo restores a copy with a fresh creation time.
+
+For an existing D1 database that does not yet have an `author` column, apply the migration **once**, from `server/`, before deploying the updated Worker:
+
+```text
+npx wrangler@4 d1 execute houseboard --remote --file=migrations/0001_note_authors.sql
+npx wrangler@4 deploy
+```
+
+Fresh installations use the updated `schema.sql` and should not also apply that migration. It adds a nullable column and preserves existing rows/timestamps. The updated frontend checks the server's metadata capability before creating shared notes, so an older Worker cannot silently drop their author. Until the Worker/database upgrade is activated, existing shared notes remain readable and editable, but new shared notes report that the server update is needed. Device-only notes work immediately.
+
+## Microphone troubleshooting
+
+**Talk to hub** uses the browser's speech recognition service. Tap it again to cancel; capture also stops when you change views, open a dialog, hide the page or navigate away. Startup and listening timeouts prevent an indefinitely stuck control. Browser or operating-system dictation remains a separate path: dictate into the question field, then press **Send**.
+
+Open **Ask ChatGPT → Check microphone**, choose an input and press **Start check**. This requests microphone permission and measures input activity locally, without recording, playback or upload. The captured input name is shown when the browser provides it. The check stops automatically after 30 seconds and releases its tracks when stopped or closed. Input selection applies to this check; Talk to hub uses the browser's own speech input. If the meter detects activity but speech recognition still fails, its speech service may be unavailable even though capture permission is allowed. Actual speech and hardware behavior still needs testing on the target device.
+
+## Development checks
+
+With Node 24 or later, run:
+
+```text
+node scripts/verify.mjs
+```
+
+This checks public asset paths under a GitHub Pages subdirectory, matches HTML asset versions with the service-worker cache, checks JavaScript syntax and runs `node --test`. No build step or package installation is required. A GitHub Actions workflow runs the same command on Node 24/26 and Windows/Linux after the workflow is pushed; it performs no deployment and uses no project secrets. Hosted execution of the new workflow has not yet been verified.
 
 ## Isolated local assistant demo
 
@@ -38,16 +69,16 @@ You need a Cloudflare account and a computer with a current Node.js LTS and npm 
 6. Run `npx wrangler@4 deploy`. Copy the HTTPS Worker origin it returns. Paste this into `docs/config.js` as `window.HUB_API` and commit that change, or enter it directly on each device. This URL is public. Never put either secret in that file.
 7. On each device tap **Device only**, enter the same Worker URL and family key, and select **Connect**. Look for **Family connected**. The shared lists refresh about every six seconds while visible, and when the app returns to the foreground. Changing household sharing in one tab updates other open tabs and clears their previous household conversation. Writes require internet. A failed update displays an error. An outdated note edit or shopping tick is rejected so a newer change is preserved.
 
-When upgrading, deploy the updated Worker as well as the frontend to enable conversational action proposals and exact keys containing whitespace/non-ASCII characters. Existing printable ASCII keys and legacy Bearer clients remain supported. No database migration is needed for these changes. A missing `FAMILY_KEY` now reports a configuration error separately from an incorrect key. Never paste your secret into an issue or chat to diagnose this.
+When upgrading, deploy the updated Worker as well as the frontend to enable conversational action proposals and exact keys containing whitespace/non-ASCII characters. Existing printable ASCII keys and legacy Bearer clients remain supported. The earlier action/key changes need no database migration; note authors require the one-time migration described above for existing databases. A missing `FAMILY_KEY` now reports a configuration error separately from an incorrect key. Never paste your secret into an issue or chat to diagnose this.
 
 For a kitchen test, add milk on the iPad, open the shopping link on the phone with Wi-Fi switched off, and tick milk on mobile data. It should update on the iPad. Then tap **Talk to hub** and ask “What can I use instead of buttermilk?” Check both the displayed answer and speaker volume.
 
 ## Project files
 
-- `docs/` contains the home screen, widgets, layout, voice controls, tested core helpers and standalone web app manifest. `sw.js` caches only public app assets, never authenticated API responses.
+- `docs/` contains the home screen, widgets, layout, voice controls, a bounded local microphone meter, tested core helpers and standalone web app manifest. `sw.js` caches only public app assets, never authenticated API responses.
 - `server/worker.mjs` handles household access, shared items and OpenAI questions. `server/assistant.mjs` defines/validates the allowed household action proposals. The OpenAI key stays on the server.
 - `server/schema.sql` defines one versioned database row per note or item.
-- Run `node --test` from the project root using Node 24 or later. The suite covers access checks, two-client conflicts, idempotent creation retries, simulated assistant proposals, timer parsing/migration, backup/storage validation and offline-cache boundaries.
+- Run `node scripts/verify.mjs` for the complete check, or `node --test` for behavioral tests, using Node 24 or later. The suite covers access checks, two-client conflicts, idempotent creation retries, simulated assistant proposals, timer parsing/migration, backup/storage validation and offline-cache boundaries.
 - `planning/` contains the roadmap, prioritized backlog, implementation notes and verification log. See `planning/VERIFICATION.md` for tested flows and remaining device checks.
 
 ## References

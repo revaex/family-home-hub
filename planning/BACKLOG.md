@@ -5,6 +5,15 @@ Ordered by household value and dependencies. Update statuses and acceptance evid
 | Priority | Item | Acceptance criteria | Status |
 | --- | --- | --- | --- |
 | P0 | Establish baseline and project guidance | Existing tests pass; architecture and boundaries recorded | Done |
+| P1 | Note authors and creation date/time | Entered name required for new notes; server timestamps shared creation; edits preserve metadata; legacy notes not fabricated; backups/cache retain metadata | Implemented; 77-test suite passes; shared activation needs D1 migration and Worker release |
+| P3 | Reuse pre-built apps | Choose hosted links versus an always-on app server; evaluate Runtipi/Homarr/Home Assistant without rebuilding existing apps | Options researched; no platform installed or selected |
+| P1 | Stable manual saves and dialog ownership | Polling never re-enables active mutations; lost Add replies retry without duplicates; old responses cannot replace households or close newer dialogs | Implemented in current sprint; four reproduced failures now covered by passing regression tests |
+| P2 | Searchable household lists | Case-insensitive search combines with shopping filters, clear control restores list, counts reflect matches, saved data/assistant context stay unchanged | Implemented; automated app-state coverage passes |
+| P2 | Touch and small-screen list polish | Shopping checkboxes have 44px targets; row actions wrap without crowding note/item text; clear empty states and inline edit errors | Implemented; browser visual verification currently limited by Windows browser tooling |
+| P1 | Microphone input check | Explicit device-local capture check, input meter, bounded session, selectable diagnostic input, all tracks released on stop/close/hide | Implemented; eight resource-lifecycle tests plus app integration test; physical input remains unverified |
+| P2 | Timer extension and repeat | Add one minute without resuming a paused timer; repeat a finished timer at its saved starting duration; legacy timers remain usable | Implemented; reload, expiry, bounds and revision behavior tested |
+| P2 | Deletion review and Undo | Preview before deletion; conflicts preserve newer edits; undo restores a copy with a fresh ID and retries safely after lost replies | Implemented; app-state and DOM integration coverage passes |
+| P2 | Cancel slow assistant questions | User can cancel waiting and retry without stale answers/proposals overriding newer work; household writes remain uncancellable | Implemented; tests cover late answers and absent AbortController |
 | P1 | Laptop voice cancellation and diagnosis | Stop resets immediately without an end event; hung sessions time out; cancelled callbacks cannot submit; capture/service errors explain fallback | Implemented; automated regression coverage; physical laptop transcription still needs acceptance |
 | P1 | Multiple named persistent timers | Independent start/pause/resume/remove; reload preserves deadlines; legacy timer migrates; finished timer names visible | Implemented; browser reload and pause verified |
 | P1 | Shopping workflow | Edit items; filter remaining/purchased/all; counts stay accurate; version conflicts preserve newer changes | Implemented; browser edit/tick/filter verified |
@@ -12,7 +21,7 @@ Ordered by household value and dependencies. Update statuses and acceptance evid
 | P1 | Conversation and speech controls | Recent conversational context, transcript, clear conversation, spoken reply toggle, dictation fallback | Implemented; microphone/speaker hardware unverified |
 | P1 | Sharing diagnostics | Clear missing-server-key vs wrong-key errors; exact key handling; safe URL validation; reconnect does not replace device-only data | Implemented; Worker tests pass; live server unchanged |
 | P2 | Data backup | Export device data and safely import validated backup without importing secrets | Implemented; actual handlers tested; browser file picker stalled |
-| P2 | Browser verification and regression coverage | Core parsing/timers, Worker auth/conflicts/actions, mobile layout, reload behavior and errors checked | Complete locally: 31 tests, syntax/asset checks and browser flows; see VERIFICATION.md |
+| P2 | Browser verification and regression coverage | Core parsing/timers, Worker auth/conflicts/actions, mobile layout, reload behavior and errors checked | Current automated coverage and DOM evidence in VERIFICATION.md; visual browser acceptance for the current sprint remains open |
 | P2 | Offline resilience | Keep last successful household list available read-only; show status and retry; do not queue uncertain writes | Implemented; browser reload with demo server stopped verified |
 | P2 | Local command coverage | Read shopping/timer status; pause/resume named timers; handle ambiguity without acting on the wrong timer | Implemented and tested; includes purchased-item command and comma-separated additions |
 | P2 | Kitchen display | Optional screen wake lock, supported-browser fallback, preference persisted | Implemented; hardware/browser permission behavior still needs device check |
@@ -22,6 +31,6 @@ Ordered by household value and dependencies. Update statuses and acceptance evid
 | P2 | Timer visibility in other views | Next running timer stays visible from shopping/notes; opens full timers view | Implemented and browser verified |
 | P2 | Cross-tab household changes | Other tabs adopt sharing changes and discard previous household answers/proposals | Implemented; integration test passes |
 | P3 | Verify live installation | Updated frontend and Worker deployed together, real OpenAI question/action and iPad microphone/alarm tested | Requires a separately authorized release and device access |
-| P3 | Repeatable CI | Run `node --test` on supported platforms for future changes | Future |
+| P3 | Repeatable CI | Run assets, syntax and behavioral checks on supported platforms for future changes | Prepared locally: verify.mjs and Node 24/26 Windows/Linux workflow; hosted CI execution remains unverified |
 | P3 | Genuine streaming voice | Secure server session setup and supported browser microphone flow; requires credentials and device validation | Future |
 | P3 | Shared household routines | Chores, recurring reminders and calendar connections after core reliability | Future |

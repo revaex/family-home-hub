@@ -9,10 +9,10 @@ import worker from '../server/worker.mjs';
 // A minimal DOM boundary lets these tests exercise the real app state/actions
 // against the real Worker without browser automation or a paid model request.
 function appHarness({saved={},transport=async()=>{throw Error('No server')},now=1000000,voice=false}={}){
-  const values=new Map(Object.entries({'houseboard:speakReplies':'false',...saved}));
-  const nodes=new Map(),events=new Map(),windowEvents=new Map(),downloads=[];
+  const values=new Map(Object.entries({'houseboard:speakReplies':'false','houseboard:noteAuthor':'"Test person"',...saved}));
+  const nodes=new Map(),events=new Map(),windowEvents=new Map(),downloads=[],queryNodes=new Map();
   function node(selector){if(selector==='#timerList'||(selector==='#talk'&&!voice))return null;if(!nodes.has(selector))nodes.set(selector,{hidden:true,innerHTML:'',textContent:'',value:'',dataset:{},className:'',setAttribute(){},addEventListener(){},removeAttribute(){},focus(){},querySelectorAll(){return []}});return nodes.get(selector)}
-  const document={querySelector:node,querySelectorAll:()=>[],addEventListener:(name,handler)=>events.set(name,handler),hidden:false,contains:()=>true,activeElement:null,createElement:()=>({click(){}})};
+  const document={querySelector:node,querySelectorAll:selector=>queryNodes.get(selector)||[],addEventListener:(name,handler)=>events.set(name,handler),hidden:false,contains:()=>true,activeElement:null,createElement:()=>({click(){}})};
   const storage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)};
   let clock=now;
   class Clock extends Date{constructor(...args){super(...(args.length?args:[clock]))}static now(){return clock}}
@@ -21,7 +21,7 @@ function appHarness({saved={},transport=async()=>{throw Error('No server')},now=
   vm.runInContext(readFileSync(new URL('../docs/core.js',import.meta.url),'utf8'),context);
   vm.runInContext('window.HubCore=HubCore',context);
   vm.runInContext(readFileSync(new URL('../docs/app.js',import.meta.url),'utf8'),context);
-  return {run:code=>vm.runInContext(code,context),snapshot:code=>JSON.parse(vm.runInContext('JSON.stringify('+code+')',context)),values,nodes,downloads,fire:(name,event)=>events.get(name)(event),fireWindow:(name,event)=>windowEvents.get(name)(event),setClock:value=>clock=value};
+  return {run:code=>vm.runInContext(code,context),snapshot:code=>JSON.parse(vm.runInContext('JSON.stringify('+code+')',context)),values,nodes,downloads,queryNodes,fire:(name,event)=>events.get(name)(event),fireWindow:(name,event)=>windowEvents.get(name)(event),setClock:value=>clock=value};
 }
 
 function voiceHarness(){
@@ -39,6 +39,287 @@ function voiceHarness(){
   `);
   return app;
 }
+
+function submitForm(app,{id='',kind='',value=''}={}){
+  const button={disabled:false,textContent:'Save'},input={value};
+  const form={id,dataset:kind?{add:kind}:{},querySelector:selector=>selector==='button'?button:input};
+  return {button,input,form,submit:()=>app.fire('submit',{target:form,preventDefault(){}})};
+}
+
+test('list controls stay disabled through polling while a household write is pending',async()=>{
+  let finishWrite;
+  const app=appHarness({transport:async(url,options)=>options.method==='POST'?new Promise(resolve=>finishWrite=resolve):Response.json([])});
+  const control={disabled:false};
+  app.queryNodes.set('[data-add] button,[data-check],[data-edit],[data-delete],[data-favourite-add]',[control]);
+  app.run("conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true");
+  const write=app.run("mutate('POST',{id:'pending-record-123',kind:'shopping',text:'Milk',done:0})");
+  assert.equal(control.disabled,true);
+  await app.run('sync()');
+  assert.equal(control.disabled,true);
+  finishWrite(Response.json({ok:true}));await write;
+  assert.equal(control.disabled,false);
+});
+
+test('manual add retries reuse the original ID after a lost save response',async()=>{
+  const rows=[],ids=[];let outage=true;
+  const app=appHarness({transport:async(url,options)=>{
+    if(options.method==='POST'){
+      const record=JSON.parse(options.body);ids.push(record.id);
+      if(!rows.some(row=>row.id===record.id))rows.push({...record,version:1});
+      if(outage)throw Error('Saved but response lost');
+      return Response.json({ok:true});
+    }
+    if(outage)throw Error('Offline');
+    return Response.json(rows);
+  }});
+  app.run("conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true");
+  const form=submitForm(app,{kind:'shopping',value:'Milk'});
+  await form.submit();assert.equal(form.input.value,'Milk');
+  outage=false;await app.run('sync()');
+  await form.submit();
+  assert.equal(ids.length,2);
+  assert.equal(ids[0],ids[1]);
+  assert.equal(rows.length,1);
+  assert.equal(form.input.value,'');
+});
+
+test('a connection form closed while fetching cannot replace the selected household',async()=>{
+  let finishConnection;
+  const app=appHarness({transport:async()=>new Promise(resolve=>finishConnection=resolve)});
+  app.run("sharingPanel();$('#url').value='https://old-api.test';$('#key').value='test-only'");
+  const form=submitForm(app,{id:'connection'}),pending=form.submit();
+  app.run("closeModal();conn={url:'https://new-api.test',key:'new-test-only',cacheId:'new'}");
+  finishConnection(Response.json([]));await pending;
+  assert.equal(app.snapshot('conn.url'),'https://new-api.test');
+});
+
+test('saving an old edit does not close a newer dialog',async()=>{
+  let finishWrite;
+  const app=appHarness({transport:async(url,options)=>options.method==='PUT'?new Promise(resolve=>finishWrite=resolve):Response.json([])});
+  app.run("conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true;editing={id:'edit-record-123',kind:'notes',text:'Before',done:0,version:1};modal('<h2>Edit note</h2>');$('#editText').value='After'");
+  const form=submitForm(app,{id:'editRecord'}),pending=form.submit();
+  app.run("closeModal();commandsPanel()");
+  finishWrite(Response.json({ok:true}));await pending;
+  assert.equal(app.nodes.get('#overlay').hidden,false);
+  assert.match(app.nodes.get('#panel').innerHTML,/Things you can say/);
+});
+
+test('a delayed Add preserves a new draft entered after navigation',async()=>{
+  let finishWrite;
+  const app=appHarness({transport:async(url,options)=>options.method==='POST'?new Promise(resolve=>finishWrite=resolve):Response.json([])});
+  app.run("conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true;draft.shopping='Milk'");
+  const form=submitForm(app,{kind:'shopping',value:'Milk'}),pending=form.submit();
+  app.run("render();draft.shopping='Bread'");
+  finishWrite(Response.json({ok:true}));await pending;
+  assert.equal(app.snapshot('draft.shopping'),'Bread');
+});
+
+test('a delayed assistant answer preserves the next question draft',async()=>{
+  let finishAnswer;
+  const app=appHarness({transport:async()=>new Promise(resolve=>finishAnswer=resolve)});
+  app.run("conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true;question='First question'");
+  const pending=app.run('submitVoice(question)');
+  app.run("question='Next question';$('#question').value=question");
+  finishAnswer(Response.json({answer:'First answer'}));await pending;
+  assert.equal(app.snapshot('question'),'Next question');
+  assert.equal(app.nodes.get('#question').value,'Next question');
+});
+
+test('cancelling an assistant question permits retry and ignores a late answer without resetting the new request',async()=>{
+  const finishes=[];
+  const app=appHarness({voice:true,transport:async()=>new Promise(resolve=>finishes.push(resolve))});
+  app.run("conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true;question='First question'");
+  const first=app.run('submitVoice(question)');
+  assert.equal(app.nodes.get('#cancelQuestion').hidden,false);
+  await app.fire('click',{target:{closest:()=>({id:'cancelQuestion',dataset:{}})}});
+  assert.equal(app.snapshot('asking'),false);
+  assert.equal(app.snapshot('question'),'First question');
+  app.run("question='Second question'");const second=app.run('submitVoice(question)');
+  await first;
+  finishes[0](Response.json({answer:'Unwanted old answer',actions:[{type:'create_note',text:'Old proposal'}]}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(app.snapshot('asking'),true);assert.equal(app.snapshot('proposals.length'),0);
+  finishes[1](Response.json({answer:'New answer'}));await second;
+  assert.equal(app.snapshot('answer'),'New answer');assert.equal(app.snapshot('asking'),false);
+  assert.equal(app.nodes.get('#cancelQuestion').hidden,true);
+  assert.ok(!app.snapshot('conversation').some(message=>message.content==='Unwanted old answer'));
+});
+
+test('question cancellation also works without AbortController and cannot cancel an in-flight household write',async()=>{
+  let finishWrite;
+  const app=appHarness({transport:async(url,options)=>url.endsWith('/ask')?new Promise(()=>{}):options.method==='POST'?new Promise(resolve=>finishWrite=resolve):Response.json([])});
+  app.run("window.AbortController=undefined;conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true");
+  const question=app.run("submitVoice('Tell me about dinner')");app.run('cancelQuestion()');await question;
+  assert.equal(app.snapshot('asking'),false);
+  const write=app.run("submitVoice('add milk to the shopping list')");app.run('cancelQuestion()');
+  assert.equal(app.snapshot('asking'),true);
+  finishWrite(Response.json({ok:true}));await write;
+  assert.equal(app.snapshot('asking'),false);
+});
+
+test('shopping search combines with purchased filters without changing records or command context',async()=>{
+  const app=appHarness();
+  app.run(`records=[
+    {id:'search-milk-123',kind:'shopping',text:'Oat milk',done:0,version:1},
+    {id:'search-milk-456',kind:'shopping',text:'Almond milk',done:1,version:1},
+    {id:'search-bread-123',kind:'shopping',text:'Bread',done:0,version:1}
+  ];listSearch.shopping=' MILK ';refreshLists()`);
+  assert.deepEqual(app.snapshot("visibleRecords('shopping').map(r=>r.text)"),['Oat milk']);
+  assert.match(app.nodes.get('#shoppingCount').textContent,/2 to buy · 1 purchased · 1 shown/);
+  app.run("shoppingFilter='purchased';refreshLists()");
+  assert.deepEqual(app.snapshot("visibleRecords('shopping').map(r=>r.text)"),['Almond milk']);
+  assert.match(await app.run("executeAction({type:'read_shopping'})"),/Oat milk, Bread/);
+  await app.fire('click',{target:{closest:()=>({dataset:{clearSearch:'shopping'}})}});
+  assert.equal(app.snapshot('listSearch.shopping'),'');
+  assert.equal(app.snapshot('records.length'),3);
+});
+
+test('notes search handles multiline text and escapes search queries in empty results',async()=>{
+  const app=appHarness();
+  app.run("records=[{id:'search-note-123',kind:'notes',text:'Bring bags\\nMeet at six',done:0,version:1}]");
+  await app.fire('input',{target:{dataset:{listSearch:'notes'},value:'MEET',closest:()=>null}});
+  assert.equal(app.snapshot("visibleRecords('notes').length"),1);
+  assert.match(app.nodes.get('#notesCount').textContent,/1 note · 1 shown/);
+  app.run("listSearch.notes='<img src=x onerror=alert(1)>'");
+  const html=app.run("listHTML('notes')");
+  assert.match(html,/No notes match/);
+  assert.ok(!html.includes('<img'));
+  assert.match(html,/&lt;img/);
+  assert.equal(app.snapshot('records[0].text'),'Bring bags\nMeet at six');
+});
+
+test('new manual and voice notes keep author and creation time through edits and reload',async()=>{
+  const app=appHarness();
+  await app.fire('input',{target:{id:'noteAuthor',dataset:{},value:'Alice',closest:()=>({dataset:{add:'notes'}})}});
+  assert.equal(app.snapshot('draft.notes'),'');
+  await submitForm(app,{kind:'notes',value:'Bring bags'}).submit();
+  const original=app.snapshot('records[0]');
+  assert.equal(original.author,'Alice');assert.equal(original.created,1000000);
+  app.setClock(2000000);
+  await app.run("mutate('PUT',{...records[0],text:'Bring blue bags',author:'Imposter',created:2})");
+  assert.equal(app.snapshot('records[0].author'),'Alice');assert.equal(app.snapshot('records[0].created'),1000000);
+  app.run("noteAuthor='Bob'");await app.run("submitVoice('Note: Buy coffee')");
+  assert.equal(app.snapshot('records[0].author'),'Bob');assert.equal(app.snapshot('records[0].created'),2000000);
+  const restored=appHarness({saved:Object.fromEntries(app.values)});
+  assert.equal(restored.snapshot('records[1].author'),'Alice');
+  assert.match(restored.run("listHTML('notes')"),/<time datetime="1970-01-01T00:16:40.000Z">/);
+  restored.run("listSearch.notes='alice'");assert.equal(restored.snapshot("visibleRecords('notes').length"),1);
+});
+
+test('names are required for new notes and legacy notes do not gain invented metadata',async()=>{
+  const app=appHarness({saved:{'houseboard:noteAuthor':'""'}});
+  await assert.rejects(app.run("executeAction({type:'create_note',text:'No author'})"),/Enter your name/);
+  assert.equal(app.snapshot('records.length'),0);
+  app.run("records=[{id:'legacy-note-123',kind:'notes',text:'Old note',done:0,version:1}]");
+  assert.match(app.run("listHTML('notes')"),/Author not recorded/);
+  assert.match(app.run("listHTML('notes')"),/Date\/time not recorded/);
+  const html=app.run("noteMetaHTML({author:'<img src=x>',created:1000000})");
+  assert.ok(!html.includes('<img'));assert.match(html,/&lt;img/);
+});
+
+test('an older Worker cannot silently drop a shared note author',async()=>{
+  let posts=0;
+  const app=appHarness({transport:async(url,options)=>{if(options.method==='POST')posts++;return Response.json({error:'Unknown endpoint'},{status:404})}});
+  app.run("conn={url:'https://old-api.test',key:'test-only',cacheId:'test'};online=true");
+  await assert.rejects(app.run("mutate('POST',{id:'metadata-note-123',kind:'notes',text:'Check author',done:0})"),/needs the note-author update/);
+  assert.equal(posts,0);
+});
+
+test('record deletion is reviewed first, can be cancelled and can be undone without reusing a stale ID',async()=>{
+  const record={id:'delete-note-123',kind:'notes',text:'Keep <important> note',done:0,version:3};
+  const app=appHarness({saved:{'houseboard:records':JSON.stringify([record])}});
+  const remove=()=>app.fire('click',{target:{closest:()=>({dataset:{delete:record.id}})}});
+  await remove();assert.equal(app.snapshot('records.length'),1);
+  assert.match(app.nodes.get('#panel').innerHTML,/Keep &lt;important&gt; note/);
+  await app.fire('click',{target:{closest:()=>({id:'cancelDelete',dataset:{}})}});
+  assert.equal(app.snapshot('records.length'),1);
+  await remove();await submitForm(app,{id:'deleteRecord'}).submit();
+  assert.equal(app.snapshot('records.length'),0);assert.equal(app.nodes.get('#undoReceipt').hidden,false);
+  await app.fire('click',{target:{closest:()=>({id:'undoDelete',dataset:{}})}});
+  assert.equal(app.snapshot('records.length'),1);assert.equal(app.snapshot('records[0].text'),record.text);
+  assert.notEqual(app.snapshot('records[0].id'),record.id);assert.equal(app.snapshot('records[0].version'),1);
+  assert.equal(app.nodes.get('#undoReceipt').hidden,true);
+});
+
+test('a stale delete confirmation preserves a newer edit and reports the conflict inline',async()=>{
+  const record={id:'delete-note-456',kind:'notes',text:'Before',done:0,version:1};
+  const app=appHarness({saved:{'houseboard:records':JSON.stringify([record])}});
+  await app.fire('click',{target:{closest:()=>({dataset:{delete:record.id}})}});
+  app.values.set('houseboard:records',JSON.stringify([{...record,text:'Newer edit',version:2}]));
+  await submitForm(app,{id:'deleteRecord'}).submit();
+  assert.equal(app.snapshot('records[0].text'),'Newer edit');
+  assert.equal(app.nodes.get('#overlay').hidden,false);assert.match(app.nodes.get('#dialogError').textContent,/changed/);
+  assert.equal(app.snapshot('lastDeletion'),null);
+});
+
+test('Undo retries a lost restore response idempotently and is discarded when households change',async()=>{
+  const rows=[],ids=[];let outage=true;
+  const app=appHarness({transport:async(url,options)=>{
+    if(options.method==='POST'){
+      const row=JSON.parse(options.body);ids.push(row.id);
+      if(!rows.some(record=>record.id===row.id))rows.push({...row,version:1});
+      if(outage)throw Error('Restore saved but response lost');return Response.json({ok:true});
+    }
+    if(outage)throw Error('Offline');return Response.json(rows);
+  }});
+  app.run("conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true;lastDeletion={connection:conn,restoreId:newId(),restoring:false,record:{id:'deleted-item-123',kind:'shopping',text:'Milk',done:1,version:2}};");
+  await app.run('undoDelete()');assert.equal(app.snapshot('lastDeletion!==null'),true);
+  outage=false;await app.run('sync()');await app.run('undoDelete()');
+  assert.equal(ids.length,2);assert.equal(ids[0],ids[1]);assert.equal(rows.length,1);assert.equal(rows[0].done,1);
+  app.run("lastDeletion={connection:conn,record:{text:'Old household'},restoreId:newId()};conn={url:'https://other-api.test',key:'other-test-only'};updateSyncStatus()");
+  assert.equal(app.snapshot('lastDeletion'),null);assert.equal(app.nodes.get('#undoReceipt').hidden,true);
+});
+
+test('microphone diagnostics stop on closing a dialog, opening another dialog, hiding and navigating',async()=>{
+  const app=appHarness();
+  app.run(`
+    let checkStops=0;
+    window.HubMicrophone={createCheck:()=>({stop(){checkStops++},devices:async()=>{},isActive:()=>false})};
+    microphonePanel();closeModal();
+  `);
+  assert.equal(app.snapshot('checkStops'),1);
+  assert.equal(app.snapshot('microphoneCheck'),null);
+  app.run('microphonePanel();commandsPanel()');
+  assert.equal(app.snapshot('checkStops'),2);
+  app.run('microphonePanel();document.hidden=true');await app.fire('visibilitychange',{});
+  assert.equal(app.snapshot('checkStops'),3);
+  await app.fireWindow('pagehide',{});
+  assert.equal(app.snapshot('checkStops'),4);
+});
+
+test('dialog keyboard trap skips disabled and hidden controls and recovers escaped focus',async()=>{
+  const app=appHarness();
+  app.run(`
+    let focused='';const firstControl={focus(){focused='first'}},lastControl={focus(){focused='last'}};
+    const disabled={disabled:true,focus(){focused='disabled'}},hidden={hidden:true,focus(){focused='hidden'}};
+    modal('<h2>Keyboard check</h2>');
+    $('#dialog').querySelectorAll=()=>[disabled,hidden,firstControl,lastControl];
+    document.activeElement=firstControl;
+  `);
+  let prevented=0;
+  await app.fire('keydown',{key:'Tab',shiftKey:true,preventDefault(){prevented++}});
+  assert.equal(app.snapshot('focused'),'last');assert.equal(prevented,1);
+  app.run('document.activeElement={}');
+  await app.fire('keydown',{key:'Tab',shiftKey:false,preventDefault(){prevented++}});
+  assert.equal(app.snapshot('focused'),'first');assert.equal(prevented,2);
+  await app.fire('keydown',{key:'Escape'});
+  assert.equal(app.nodes.get('#overlay').hidden,true);
+});
+
+test('closing an edit dialog restores the matching replacement control, but never a disabled one',()=>{
+  const app=appHarness();
+  app.run(`
+    let focusRestored='';
+    const oldTrigger={getAttribute:name=>name==='data-edit'?'focus-record-123':null,focus(){focusRestored='old'}};
+    const newTrigger={getAttribute:name=>name==='data-edit'?'focus-record-123':null,focus(){focusRestored='new'}};
+    document.activeElement=oldTrigger;modal('<h2>Edit item</h2>');document.contains=()=>false;
+    $('#home').focus=()=>{focusRestored='home'};
+  `);
+  app.queryNodes.set('[data-edit]',[app.run('newTrigger')]);app.run('closeModal()');
+  assert.equal(app.snapshot('focusRestored'),'new');
+  app.run("modal('<h2>Edit item</h2>');newTrigger.disabled=true;closeModal()");
+  assert.equal(app.snapshot('focusRestored'),'home');
+});
 
 test('voice stop cancels immediately without browser end, ignores late callbacks and permits restart',async()=>{
   const app=voiceHarness();
@@ -115,6 +396,14 @@ test('a final spoken command submits once, while partial results only fill the q
   assert.equal(app.snapshot('asking'),false);
 });
 
+test('multiple speech result segments keep word boundaries when assembling a command',async()=>{
+  const app=voiceHarness();
+  app.run("listen();recognition.onresult({results:[Object.assign([{transcript:'Add milk'}],{isFinal:true}),Object.assign([{transcript:'to the shopping list'}],{isFinal:true})]})");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(app.snapshot('records[0].text'),'milk');
+  assert.equal(app.snapshot('records.length'),1);
+});
+
 test('voice ends cleanly on silence, hidden page, navigation and browsers without recognition',async()=>{
   const app=voiceHarness();
   app.run('listen();recognition.onend()');
@@ -127,6 +416,17 @@ test('voice ends cleanly on silence, hidden page, navigation and browsers withou
   assert.equal(app.snapshot('recognition'),null);
   app.run('delete window.SpeechRecognition;listen()');
   assert.match(app.snapshot('voiceStatus'),/microphone on your keyboard/);
+});
+
+test('voice capture cannot remain active after leaving its view or opening a dialog',async()=>{
+  const app=voiceHarness();app.run('listen();commandsPanel()');
+  assert.equal(app.snapshot('recognition'),null);
+  assert.match(app.snapshot('voiceStatus'),/dialog/);
+  app.run('closeModal();listen()');await app.fireWindow('hashchange',{});
+  assert.equal(app.snapshot('recognition'),null);
+  assert.match(app.snapshot('voiceStatus'),/changed views/);
+  app.run("listen();let stopFallbacks=0;recognition.abort=()=>{throw Error('Abort failed')};recognition.stop=()=>{stopFallbacks++};stopListening()");
+  assert.equal(app.snapshot('stopFallbacks'),1);
 });
 
 test('real app timers remain independent through pause, rename revision, expiry and stale proposals',async()=>{
@@ -142,6 +442,46 @@ test('real app timers remain independent through pause, rename revision, expiry 
   await app.run("executeAction({type:'control_timer',id:timers[0].id,operation:'resume',expected_revision:1})");
   assert.equal(app.snapshot('timers[0].end'),1190000);
   assert.equal(app.snapshot('timers[1].state'),'finished');
+});
+
+test('timer extension works running or paused and repeating restores the saved starting duration',async()=>{
+  const app=appHarness();app.run("start(60000,'Pasta')");
+  const id=app.snapshot('timers[0].id');
+  app.setClock(1020000);
+  await app.fire('click',{target:{closest:()=>({dataset:{timerExtend:id}})}});
+  assert.equal(app.snapshot('core.remaining(timers[0])'),100000);
+  app.run("controlTimer(timers[0],'pause');extendTimer(timers[0])");
+  assert.equal(app.snapshot('timers[0].ms'),160000);
+  assert.equal(app.snapshot('timers[0].duration_ms'),60000);
+  app.run("controlTimer(timers[0],'resume')");app.setClock(1180001);app.run('tick()');
+  assert.equal(app.snapshot('timers[0].state'),'finished');
+  await app.fire('click',{target:{closest:()=>({dataset:{timerRepeat:id}})}});
+  assert.equal(app.snapshot('timers.length'),1);
+  assert.equal(app.snapshot('timers[0].id'),id);
+  assert.equal(app.snapshot('core.remaining(timers[0])'),60000);
+  assert.equal(app.snapshot('timers[0].revision'),6);
+  const restored=appHarness({saved:Object.fromEntries(app.values),now:1180001});
+  assert.equal(restored.snapshot('timers[0].duration_ms'),60000);
+});
+
+test('timer adjustments reject overflow and keep older saved timers usable without inventing repeat durations',()=>{
+  const app=appHarness();app.run("start(core.MAX_DURATION,'Long timer')");
+  assert.throws(()=>app.run('extendTimer(timers[0])'),/at most 24 hours/);
+  assert.throws(()=>app.run('repeatTimer(timers[0])'),/Only finished/);
+  app.run("timers=core.restoreTimers([{id:'legacy-timer',label:'Old timer',state:'finished',ms:0,duration_ms:'invalid'}],null,newId)");
+  assert.equal(app.snapshot('timers.length'),1);
+  assert.equal(app.run('timers[0].duration_ms'),undefined);
+  assert.throws(()=>app.run('repeatTimer(timers[0])'),/older timer/);
+});
+
+test('local timer extension commands target the named timer and refuse ambiguous requests',async()=>{
+  const app=appHarness();app.run("start(60000,'Pasta');start(120000,'Tea')");
+  await app.run("submitVoice('Add half a minute to the Pasta timer')");
+  assert.deepEqual(app.snapshot('timers.map(timer=>core.remaining(timer))'),[90000,120000]);
+  assert.match(app.snapshot('answer'),/Pasta timer extended/);
+  await app.run("submitVoice('Add one minute to the timer')");
+  assert.deepEqual(app.snapshot('timers.map(timer=>core.remaining(timer))'),[90000,120000]);
+  assert.match(app.snapshot('voiceStatus'),/More than one timer/);
 });
 
 test('ambiguous local timer and shopping commands never change an arbitrary item',async()=>{
@@ -209,6 +549,23 @@ test('offline cached household data stays separate from device-only records',asy
   await assert.rejects(app.run("executeAction({type:'create_note',text:'Not queued'})"),/read-only/);
   assert.deepEqual(JSON.parse(app.values.get('houseboard:records')),[local]);
   assert.match(await app.run("executeAction({type:'read_shopping'})"),/Last synced list/);
+});
+
+test('an unavailable household list or corrupt device list is never reported as empty',async()=>{
+  const shared=appHarness();
+  shared.run("conn={url:'https://api.test',key:'test-only',cacheId:'never-synced'};online=false;records=[];lastSynced=0");
+  await assert.rejects(shared.run("executeAction({type:'read_shopping'})"),/has not been loaded/);
+  const corrupt=appHarness({saved:{'houseboard:records':'{broken'}});
+  await assert.rejects(corrupt.run("executeAction({type:'read_shopping'})"),/preserved/);
+});
+
+test('reading a large shopping list gives a bounded, truthful summary rather than unbounded speech',async()=>{
+  const app=appHarness();
+  app.run("records=Array.from({length:100},(_,i)=>({id:'summary-item-'+i,kind:'shopping',text:'Item '+i,done:0,version:1}))");
+  const answer=await app.run("executeAction({type:'read_shopping'})");
+  assert.match(answer,/Item 0/);assert.match(answer,/80 more/);
+  assert.ok(!answer.includes('Item 99'));
+  assert.equal(app.snapshot('records.length'),100);
 });
 
 test('actual backup handlers merge without overwriting existing items and export no household credentials',async()=>{

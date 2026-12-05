@@ -19,6 +19,7 @@ export default {async fetch(req,env){
 }};
 async function route(req,env){
  const path=new URL(req.url).pathname, method=req.method;
+ if(path==='/capabilities'&&method==='GET'){await env.DB.prepare('SELECT author FROM records LIMIT 1').all();return json({note_metadata:1})}
  if(path==='/records'&&method==='GET')return json((await env.DB.prepare('SELECT * FROM records ORDER BY created DESC,id').all()).results);
  if(path==='/ask'&&method==='POST'){
  const body=await req.json();
@@ -49,14 +50,15 @@ async function route(req,env){
  if(!b||typeof b.id!=='string'||!/^[-a-zA-Z0-9]{10,64}$/.test(b.id))return json({error:'Invalid record ID.'},400);
  if(method!=='POST'&&(!Number.isInteger(b.version)||b.version<1))return json({error:'Invalid record version.'},400);
  if(method!=='DELETE'&&(!['shopping','notes'].includes(b.kind)||typeof b.text!=='string'||!b.text.trim()||b.text.length>(b.kind==='notes'?5000:160)||![0,1].includes(b.done)))return json({error:'Invalid record.'},400);
+ if(method==='POST'&&b.kind==='notes'&&(typeof b.author!=='string'||!b.author.trim()||b.author.trim().length>60||/[\u0000-\u001f\u007f]/.test(b.author)))return json({error:'Enter your name (1 to 60 characters) before adding a note.'},400);
  let q;
- if(method==='POST')q=env.DB.prepare('INSERT OR IGNORE INTO records(id,kind,text,done,created) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM records)<5000').bind(b.id,b.kind,b.text.trim(),b.done,Date.now());
+ if(method==='POST')q=env.DB.prepare('INSERT OR IGNORE INTO records(id,kind,text,done,created,author) SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM records)<5000').bind(b.id,b.kind,b.text.trim(),b.done,Date.now(),b.kind==='notes'?b.author.trim():null);
  else if(method==='PUT')q=env.DB.prepare('UPDATE records SET text=?,done=?,version=version+1 WHERE id=? AND version=? AND kind=?').bind(b.text.trim(),b.done,b.id,b.version,b.kind);
  else q=env.DB.prepare('DELETE FROM records WHERE id=? AND version=?').bind(b.id,b.version);
  const r=await q.run();
  if(method==='POST'&&!r.meta.changes){
  const existing=await env.DB.prepare('SELECT * FROM records WHERE id=?').bind(b.id).first();
- if(existing&&existing.version===1&&existing.kind===b.kind&&existing.text===b.text.trim()&&existing.done===b.done)return json({ok:true,replayed:true});
+ if(existing&&existing.version===1&&existing.kind===b.kind&&existing.text===b.text.trim()&&existing.done===b.done&&(b.kind!=='notes'||existing.author===b.author.trim()))return json({ok:true,replayed:true});
  if(!existing)return json({error:'The household list is full (5000 items). Remove unneeded items before adding more.'},409);
  }
  return r.meta.changes?json({ok:true}):json({error:'This item changed on another device. Check the latest version.'},409);
