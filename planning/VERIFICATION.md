@@ -1,5 +1,11 @@
 # Verification and handover
 
+## 2026-12-06 iPad missing browser recognition API
+
+- Actual device report: Start hands-free shows the unsupported-browser message. The native browser engine is absent in that page's context. This is a compatibility failure of the current solution; earlier passing simulated tests do not supersede the device report.
+- `node scripts/verify.mjs`: 96 tests pass; syntax and asset/cache checks pass. New coverage distinguishes speech recognition from raw microphone capture and keyboard dictation, supports iPad desktop user-agent mode and prefixed constructors, and opens guidance without recording audio. v8 ships the diagnostics and updated fallback text.
+- Next manual step is to open the HTTPS site directly in a Safari tab with Siri enabled, then report the Settings capability summary and iPadOS version if recognition is still unavailable. No physical-device result or alternative transcription implementation is claimed.
+
 ## 2026-12-06 foreground hands-free wake name
 
 - `node scripts/verify.mjs`: 93 tests passed, zero failed; 20 JavaScript syntax checks and 10 public asset/cache URLs passed.

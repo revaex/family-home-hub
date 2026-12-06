@@ -8,6 +8,8 @@ For hands-free voice, open **Settings → Wake name**, save a name such as **Izz
 
 Keep Houseboard visible and the iPad awake. Start listening again after switching apps or reloading. Dialogs, requests and spoken replies pause recognition. Safari needs Siri enabled and a working speech service; physical iPad acceptance is still pending. The browser may process ambient audio before the wake name is detected; Houseboard submits only the command after the name to its assistant. This is foreground speech recognition, with **Talk to hub** and typing retained as fallbacks.
 
+If hands-free reports unavailable, check the capability summary under **Settings → Hands-free voice**. Try the HTTPS site directly in a **Safari tab**, with Siri enabled, rather than a Home Screen shortcut or an embedded browser. Some browser contexts do not expose the speech-recognition API even when microphone capture and keyboard dictation work. If the API remains unavailable, this implementation cannot provide hands-free commands there; it requires a different speech engine. Opening the site in another browser context may use separate device-local settings/data; reconnect household sharing there if needed.
+
 Unzip the project. In the folder containing this README run `python -m http.server 8000 --directory docs` (use `python3` if needed). Open http://localhost:8000. No build or package install is needed for the front end.
 
 1. Choose **Layout** to reorder apps or switch between widgets and compact buttons. Tap **Expand** or an app button for its own screen.

@@ -1,5 +1,13 @@
 # Development work log
 
+## 2026-12-06 iPad missing speech API report
+
+- User reports the live iPad shows the unsupported hands-free message. This branch is reached when neither browser recognition constructor is available; keyboard dictation is independent. The previously passing simulated tests and rendered UI did not establish actual iPad compatibility.
+- Requested the launch context (Home Screen, Safari tab, another browser). WebKit documents Safari speech support and its Siri requirement; historical WebKit reports distinguish standalone/embedded modes, but those reports do not establish behavior for every current iPadOS version. Do not assume the household's launch mode or version from this error alone.
+- Added actual capability diagnostics in Settings (launch mode, recognition constructor, microphone capture, secure context). Unsupported Start opens the explanation without starting audio, closing the settings or pretending to be listening. Both standard and prefixed constructors are checked by type. Guidance recommends testing the site directly in Safari with Siri enabled; no native engine can be manufactured when the API is absent.
+- All 96 Node tests, JavaScript syntax and public asset/cache checks passed. Three new tests cover iPad desktop-mode detection, standalone contexts both with/without the API, HTTPS and constructor checks, and unsupported Start without microphone capture. App and hands-free cache assets move to v8.
+- Local browser inspection confirmed the new capability summary renders in Settings with no console errors; the preview tab/server were closed. No transcription service, audio upload, Worker change, deployment or credential change was introduced. Full iPad hands-free operation remains unresolved until a supported browser context is verified or an alternative speech engine is implemented.
+
 ## 2026-12-06 configurable foreground hands-free voice
 
 - User requested a configurable assistant name such as Izzy so the kitchen iPad can accept spoken commands without using keyboard dictation and Send. Added a saved device wake name in Settings and persistent Start/Stop hands-free controls across all dashboard views.

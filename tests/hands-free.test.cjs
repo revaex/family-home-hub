@@ -1,6 +1,24 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {validateName,afterName,createListener}=require('../docs/hands-free.js');
+const {validateName,afterName,speechSupport,createListener}=require('../docs/hands-free.js');
+
+test('iPad capability diagnosis distinguishes Home Screen speech support from microphone capture',()=>{
+  const support=speechSupport({isSecureContext:true},{standalone:true,platform:'MacIntel',maxTouchPoints:5,mediaDevices:{getUserMedia(){}}});
+  assert.equal(support.Engine,null);assert.equal(support.apple,true);
+  assert.match(support.summary,/Home Screen app.*Speech recognition: unavailable.*Microphone capture: available/);
+  assert.match(support.guidance,/Safari tab/);assert.match(support.guidance,/Siri/);
+  assert.match(support.guidance,/Keyboard dictation uses a separate feature/);
+});
+
+test('speech support uses actual constructors rather than assuming every iPad mode is unsupported',()=>{
+  class Engine{}
+  const standalone=speechSupport({webkitSpeechRecognition:Engine,matchMedia:()=>({matches:true})},{userAgent:'iPad'});
+  assert.equal(standalone.Engine,Engine);assert.equal(standalone.guidance,'');
+  const fallback=speechSupport({SpeechRecognition:{},webkitSpeechRecognition:Engine});
+  assert.equal(fallback.Engine,Engine);
+  const insecure=speechSupport({SpeechRecognition:Engine,isSecureContext:false});
+  assert.equal(insecure.Engine,null);assert.match(insecure.guidance,/HTTPS/);
+});
 
 function harness({name='Izzy',onCommand,Engine}={}){
   let clock=0,id=0;const timers=new Map(),engines=[],commands=[],updates=[];

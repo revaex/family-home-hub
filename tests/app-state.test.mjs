@@ -111,6 +111,16 @@ test('invalid wake names stay in Settings with an inline error and preserve the 
   assert.equal(app.snapshot('engines.length'),0);
 });
 
+test('unsupported iPad opens actionable speech diagnostics without starting microphone capture',()=>{
+  const app=appHarness();
+  app.run(`navigator.standalone=true;navigator.platform='MacIntel';navigator.maxTouchPoints=5;
+    navigator.mediaDevices={getUserMedia(){throw Error('Must not capture')}};toggleHandsFree()`);
+  assert.equal(app.snapshot('handsFree'),null);
+  assert.equal(app.nodes.get('#overlay').hidden,false);
+  assert.match(app.nodes.get('#speechSupport').textContent,/Home Screen app.*Speech recognition: unavailable.*Microphone capture: available/);
+  assert.match(app.nodes.get('#settingsVoiceStatus').textContent,/Safari tab/);
+});
+
 test('spoken replies pause hands-free until playback ends or is explicitly cancelled',()=>{
   const app=voiceHarness();
   app.run(`const utterances=[];window.speechSynthesis=speechSynthesis={cancel(){},speak(u){utterances.push(u)}};

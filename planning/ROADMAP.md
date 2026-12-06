@@ -15,6 +15,8 @@ A calm, touch-friendly household dashboard for an iPad in the kitchen and phones
 
 Configurable foreground hands-free voice is implemented: save a device wake name (default Izzy), explicitly start listening, then say the name and a command and pause to submit. Recognition pauses during dialogs, requests and spoken playback, and stops when the page is hidden. This uses the browser speech service, so physical iPad/Safari acceptance is still required. Screen-locked/background wake-word detection remains outside the browser app's capabilities.
 
+The household iPad reports that the browser speech API is absent. This is an actual compatibility blocker, not a microphone-permission failure. Direct Safari-tab testing with Siri enabled is the next acceptance step; Settings now distinguishes launch mode, speech API availability, microphone capture and secure context. Reliable voice in an environment without the API needs an alternative transcription implementation; diagnostics alone do not provide that engine.
+
 Public repository synchronization on 6 December includes the configured Worker D1 database binding. Publishing this configuration does not deploy the Worker or change household data.
 
 Family notes now carry an entered author name and creation timestamp. Text edits preserve attribution; historical metadata is retained where it exists, with missing authors/times explicitly unknown. The frontend, additive D1 author-column migration and updated Worker were released with explicit user authorization on 6 December. Shared creation checks the server's metadata capability to prevent losing attribution on older installations.

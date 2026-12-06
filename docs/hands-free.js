@@ -14,6 +14,18 @@
     const match=new RegExp('(?:^|[^\\p{L}\\p{N}])'+escaped+'(?=$|[^\\p{L}\\p{N}])','iu').exec(text);
     return match?text.slice(match.index+match[0].length).replace(/^[\s,.:;!?—-]+/u,'').trim():null;
   }
+  function speechSupport(environment,device={}){
+    const Engine=typeof environment.SpeechRecognition==='function'?environment.SpeechRecognition:typeof environment.webkitSpeechRecognition==='function'?environment.webkitSpeechRecognition:null;
+    const standalone=Boolean(device.standalone||(environment.matchMedia&&environment.matchMedia('(display-mode: standalone)').matches));
+    const apple=/iPad|iPhone|iPod/.test(device.userAgent||'')||(device.platform==='MacIntel'&&device.maxTouchPoints>1);
+    const secure=environment.isSecureContext!==false;
+    let guidance='';
+    if(!secure)guidance='Open Houseboard using HTTPS or localhost, then reload before starting voice.';
+    else if(!Engine&&apple)guidance='This iPad browser context does not expose speech recognition. Open Houseboard directly in a Safari tab, rather than from a Home Screen icon or inside another app. Check that Siri is enabled, then reload. Keyboard dictation uses a separate feature and can work even when hands-free is unavailable.';
+    else if(!Engine)guidance='This browser context does not expose speech recognition. Try opening Houseboard directly in Safari on iPad with Siri enabled, or another browser that supports speech recognition. Keyboard dictation remains available.';
+    return {Engine:secure?Engine:null,standalone,apple,secure,guidance,
+      summary:(standalone?'Home Screen app':'Browser tab')+' · Speech recognition: '+(Engine?'available':'unavailable')+' · Microphone capture: '+(device.mediaDevices&&typeof device.mediaDevices.getUserMedia==='function'?'available':'unavailable')+' · Secure context: '+(secure?'yes':'no')};
+  }
   // Foreground, explicitly started browser speech recognition. No raw audio storage.
   function createListener(options){
     const later=options.setTimeout||setTimeout,cancel=options.clearTimeout||clearTimeout,now=options.now||Date.now;
@@ -89,7 +101,7 @@
     function start(){
       stop('');
       try{validateName(options.getName())}catch(error){publish(error.message);return}
-      if(!options.Engine){publish('This browser does not support hands-free speech. Use keyboard dictation instead.');return}
+      if(!options.Engine){publish(options.unsupportedMessage||'This browser does not support hands-free speech. Open Houseboard directly in Safari on iPad with Siri enabled, then reload. Keyboard dictation is separate.');return}
       enabled=true;shortSessions=0;begin();
     }
     function setPaused(reason){
@@ -99,5 +111,5 @@
     }
     return {start,stop,setPaused,isEnabled:()=>enabled};
   }
-  return {validateName,afterName,createListener};
+  return {validateName,afterName,speechSupport,createListener};
 });
