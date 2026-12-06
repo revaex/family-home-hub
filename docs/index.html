@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <title>Houseboard · Family home hub</title>
 </head>
 <body>
@@ -30,6 +30,10 @@
       <p id="storageStatus" hidden role="alert"></p>
       <section id="syncStatus" hidden aria-label="Household connection status"><p id="syncMessage" role="status"></p><button id="retrySync">Retry connection</button></section>
       <aside id="undoReceipt" class="undo-receipt" hidden aria-label="Last deletion"><p id="undoReceiptText" role="status"></p><div class="row"><button id="undoDelete">Undo deletion</button><button id="dismissUndo" aria-label="Dismiss undo deletion">Dismiss</button></div></aside>
+      <aside class="hands-free" aria-label="Hands-free voice">
+        <div><strong id="handsFreeName">Wake name: Izzy</strong><p id="handsFreeStatus" role="status">Hands-free is off.</p></div>
+        <div class="row"><button id="handsFreeToggle" aria-pressed="false">Start hands-free</button><button id="stopReply" hidden>Stop spoken reply</button><button id="handsFreeSettings" aria-label="Change wake name in Settings">Voice settings</button></div>
+      </aside>
       <div id="grid"></div>
     </main>
   </div>
@@ -45,6 +49,7 @@
   <script src="config.js"></script>
   <script src="core.js?v=6" defer></script>
   <script src="microphone.js?v=6" defer></script>
-  <script src="app.js?v=6" defer></script>
+  <script src="hands-free.js?v=7" defer></script>
+  <script src="app.js?v=7" defer></script>
 </body>
 </html>

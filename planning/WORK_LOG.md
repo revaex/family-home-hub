@@ -1,5 +1,15 @@
 # Development work log
 
+## 2026-12-06 configurable foreground hands-free voice
+
+- User requested a configurable assistant name such as Izzy so the kitchen iPad can accept spoken commands without using keyboard dictation and Send. Added a saved device wake name in Settings and persistent Start/Stop hands-free controls across all dashboard views.
+- Explicitly started browser speech sessions ignore speech without the complete name, strip that name before the existing command/ChatGPT path, collect final speech segments and submit once after a 1.4-second pause. A bare wake name opens a bounded 15-second command window across normal browser session endings. Interim text never executes an action. Existing suggested-action review still applies; use “Izzy, apply actions” or “Izzy, discard actions”.
+- Recognition pauses for dialogs, command processing and spoken replies, with an explicit stop-playback control. Hidden/pagehide events, household changes and push-to-talk stop the session. Only the name is persisted; reloading or returning to the app requires a fresh Start. Startup failures and repeated immediate endings stop with retry/fallback guidance.
+- This is foreground browser speech recognition, not a native or local acoustic wake-word service. Safari uses Siri's speech engine; background/screen-locked activation is not implemented. Settings disclose that ambient audio can reach the browser speech service before the name is detected. No OpenAI key, raw audio storage, Worker change or database migration was added.
+- Regression coverage exercises complete-name matching, final/interim and multi-part results, duplicate result delivery, bounded name-only capture, stale callback isolation, cancellation, busy/playback pausing, startup/errors/restart bounds, local command execution, setting persistence and invalid input. Asset verification now tolerates future app version bumps while still detecting stale versions. App/service-worker assets move to v7 and include the new buildless speech module.
+- Browser verification used the isolated demo on port 8003: edited and saved Okay Izzy, verified it after reload, inspected home and Settings at 768×1024 with no horizontal overflow and no console errors. Speech events in tests are simulated; no real iPad microphone, Siri, production household or live OpenAI request was used. Temporary preview tab closed and viewport override reset.
+- Final verification passed: 93 Node tests, 20 JavaScript syntax checks and 10 public asset/cache URLs. Using the user's earlier explicit authorization to push all local changes, publishing this frontend update to origin/master. No Worker deployment or production migration is needed.
+
 ## 2026-12-06 publish all remaining local changes
 
 - User explicitly requested that all local changes be pushed publicly. Confirmed origin is the public revaex/family-home-hub repository, master is synchronized, and there are no other local branches, stashes or untracked source files awaiting publication.

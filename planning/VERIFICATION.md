@@ -1,5 +1,13 @@
 # Verification and handover
 
+## 2026-12-06 foreground hands-free wake name
+
+- `node scripts/verify.mjs`: 93 tests passed, zero failed; 20 JavaScript syntax checks and 10 public asset/cache URLs passed.
+- Added controller and app regression coverage for wake-name validation/boundaries, ignored ambient speech, final-only multi-segment submission, duplicate events, name-only expiry across normal session restarts, stale-event isolation, stop/pause cleanup, failure/retry limits, processing and reply playback, real local shopping mutation, reload persistence and inline invalid-name errors. Recognition events are simulated.
+- Browser demo on port 8003 verified the Settings wake-name form, Save, return to the dashboard and persistence after reload. At a 768×1024 viewport the home controls and Settings had no horizontal overflow (753px document content); browser console reported no errors. Preview tab was closed and viewport override reset.
+- Assets/cache version v7 includes hands-free.js and retains repository-relative paths. No Worker, schema, account setting or production household changes are required. Publishing the frontend through the previously authorized push; actual iPad speech remains an acceptance check.
+- Physical iPad/Safari acceptance remains required: Siri/microphone permission, hearing the selected name accurately, several consecutive commands and spoken replies, silent periods/session restart, screen wake lock and manual restart after app hiding. The implementation cannot activate from a locked screen or run as a native background assistant. Browser recognition may process ambient audio remotely before application-level name matching; see [WebKit speech recognition](https://webkit.org/blog/11648/new-webkit-features-in-safari-14-1/) and the [Web Speech API specification](https://webaudio.github.io/web-speech-api/).
+
 ## 2026-12-06 authored family notes
 
 - `node scripts/verify.mjs`: 77 tests passed, zero failed, 18 JavaScript files syntax-checked and 9 public asset/cache URLs checked. The cache/application assets move to v6.

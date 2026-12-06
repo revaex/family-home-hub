@@ -29,7 +29,7 @@ The Worker does not execute model tools or mutate data during `/ask`. It returns
 - Shopping data and timer context are sent for general assistant questions; stored notes are not sent as context. Explicitly typed/dictated note text is part of the message history.
 - Household lists are cached in browser storage for offline reading, scoped to the saved connection identifier. They are excluded from device-only backups.
 - Service-worker caches contain a fixed allowlist of public app assets. API routes and authenticated requests are excluded.
-- Built-in voice recognition uses browser/device speech support; it may involve the device vendor's service. This is push-to-talk, not continuous listening.
+- Built-in voice recognition uses browser/device speech support; it may involve the device vendor's service. Push-to-talk remains available. An explicitly started foreground hands-free session recognizes a saved device wake name (default Izzy), then submits only the following command through the existing command/proposal path after a pause. Ambient speech can reach the browser's recognition service before name detection; this is not a local acoustic wake-word detector. Sessions pause for dialogs, processing and spoken replies, stop on hiding/reload or household changes, and never start from a saved preference. Safari/iPad requires physical acceptance testing and Siri-enabled speech service availability.
 
 ## Verification boundaries
 

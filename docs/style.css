@@ -204,3 +204,8 @@ input:not([type=checkbox]):not([type=file]), select { min-height: 44px; }
   .record .text { min-width: 0; }
   h1 { font-size: 30px; }
 }
+
+.hands-free { margin-bottom: 18px; padding: 14px; border: 1px solid #8eabdb; border-radius: 12px; background: #1b2943; }
+.hands-free p { margin: 6px 0 12px; overflow-wrap: anywhere; }
+.hands-free .row { flex-wrap: wrap; margin-bottom: 0; }
+.hands-free button[aria-pressed="true"] { background: #314f40; border-color: #a2d3b1; }

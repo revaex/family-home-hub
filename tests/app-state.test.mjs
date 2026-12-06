@@ -20,6 +20,8 @@ function appHarness({saved={},transport=async()=>{throw Error('No server')},now=
   const context=vm.createContext({document,location:{hash:''},navigator:{},window:{crypto:webcrypto,localStorage:storage,addEventListener:(name,handler)=>windowEvents.set(name,handler),AbortController,scrollTo(){}},Date:Clock,URL:BrowserURL,Blob,AbortController,fetch:transport,setTimeout:(fn,ms)=>{const timer=setTimeout(fn,ms);timer.unref();return timer},clearTimeout,setInterval(){},console,Uint8Array});
   vm.runInContext(readFileSync(new URL('../docs/core.js',import.meta.url),'utf8'),context);
   vm.runInContext('window.HubCore=HubCore',context);
+  vm.runInContext(readFileSync(new URL('../docs/hands-free.js',import.meta.url),'utf8'),context);
+  vm.runInContext('window.HubHandsFree=HubHandsFree',context);
   vm.runInContext(readFileSync(new URL('../docs/app.js',import.meta.url),'utf8'),context);
   return {run:code=>vm.runInContext(code,context),snapshot:code=>JSON.parse(vm.runInContext('JSON.stringify('+code+')',context)),values,nodes,downloads,queryNodes,fire:(name,event)=>events.get(name)(event),fireWindow:(name,event)=>windowEvents.get(name)(event),setClock:value=>clock=value};
 }
@@ -45,6 +47,83 @@ function submitForm(app,{id='',kind='',value=''}={}){
   const form={id,dataset:kind?{add:kind}:{},querySelector:selector=>selector==='button'?button:input};
   return {button,input,form,submit:()=>app.fire('submit',{target:form,preventDefault(){}})};
 }
+
+test('hands-free uses the saved wake name to execute one real command without focusing or sending a form',async()=>{
+  const app=voiceHarness();
+  app.run(`wakeName='Izzy';toggleHandsFree();engines[0].onaudiostart();
+    engines[0].onresult({results:[Object.assign([{transcript:'Izzy add milk to the shopping list'}],{isFinal:true})]});
+    const send=[...scheduled.values()].find(t=>t.ms===1400);send.fn();`);
+  for(let i=0;i<12;i++)await Promise.resolve();
+  assert.equal(app.snapshot('records.length'),1);
+  assert.match(app.snapshot('records[0].text'),/milk/i);
+  assert.deepEqual(app.snapshot('conversation.filter(m=>m.role==="user").map(m=>m.content)'),['add milk to the shopping list']);
+  assert.equal(app.snapshot('recognition'),null);
+  assert.equal(app.snapshot('handsFree.isEnabled()'),true);
+});
+
+test('hands-free sends only the command after the name through the connected ChatGPT request',async()=>{
+  let payload;
+  const app=appHarness({voice:true,transport:async(url,options)=>{payload=JSON.parse(options.body);return Response.json({answer:'A useful answer.',actions:[]})}});
+  app.run(`const engines=[];window.webkitSpeechRecognition=class {constructor(){engines.push(this)}start(){}abort(){}};
+    const scheduled=new Map();let timerId=0;setTimeout=(fn,ms)=>{scheduled.set(++timerId,{fn,ms});return timerId};clearTimeout=id=>scheduled.delete(id);
+    conn={url:'https://api.test',key:'test-only',cacheId:'test'};online=true;toggleHandsFree();
+    engines[0].onresult({results:[Object.assign([{transcript:'Background conversation. Izzy, what should I cook tonight?'}],{isFinal:true})]});
+    [...scheduled.values()].find(t=>t.ms===1400).fn();`);
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.equal(payload.question,'what should I cook tonight?');
+  assert.equal(app.snapshot('answer'),'A useful answer.');
+  assert.equal(app.snapshot('asking'),false);
+});
+
+test('saving a wake name is device-local and never enables capture automatically',async()=>{
+  const app=voiceHarness();app.run(`settingsPanel();$('#wakeNameInput').value='Okay Izzy'`);
+  const form=submitForm(app,{id:'wakeNameForm'});await form.submit();
+  assert.equal(app.values.get('houseboard:wakeName'),'"Okay Izzy"');
+  assert.equal(app.snapshot('engines.length'),0);
+  assert.equal(app.snapshot('wakeName'),'Okay Izzy');
+  const reloaded=appHarness({saved:Object.fromEntries(app.values)});
+  assert.equal(reloaded.snapshot('wakeName'),'Okay Izzy');
+  assert.equal(reloaded.snapshot('handsFree'),null);
+});
+
+test('hands-free pauses for dialogs, stops on hiding and yields to push-to-talk',()=>{
+  const app=voiceHarness();app.run('toggleHandsFree();settingsPanel()');
+  assert.equal(app.snapshot('engines[0].aborted'),1);
+  assert.match(app.snapshot('handsFreeMessage'),/dialog/);
+  app.run('closeModal()');
+  app.run(`const restart=[...scheduled.values()].find(t=>t.ms===500);restart.fn();`);
+  assert.equal(app.snapshot('engines.length'),2);
+  app.run('document.hidden=true');app.fire('visibilitychange');
+  assert.equal(app.snapshot('handsFree.isEnabled()'),false);
+  app.run('document.hidden=false');app.fire('visibilitychange');
+  assert.equal(app.snapshot('handsFree.isEnabled()'),false);
+  app.run('toggleHandsFree();listen()');
+  assert.equal(app.snapshot('handsFree.isEnabled()'),false);
+  assert.equal(app.snapshot('recognition!==null'),true);
+});
+
+test('invalid wake names stay in Settings with an inline error and preserve the saved name',async()=>{
+  const app=voiceHarness();app.run(`settingsPanel();$('#wakeNameInput').value='<invalid>'`);
+  await submitForm(app,{id:'wakeNameForm'}).submit();
+  assert.equal(app.snapshot('wakeName'),'Izzy');
+  assert.equal(app.nodes.get('#overlay').hidden,false);
+  assert.match(app.nodes.get('#dialogError').textContent,/Choose a wake name/);
+  assert.equal(app.snapshot('engines.length'),0);
+});
+
+test('spoken replies pause hands-free until playback ends or is explicitly cancelled',()=>{
+  const app=voiceHarness();
+  app.run(`const utterances=[];window.speechSynthesis=speechSynthesis={cancel(){},speak(u){utterances.push(u)}};
+    SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
+    toggleHandsFree();say('Izzy add eggs');`);
+  assert.equal(app.snapshot('engines[0].aborted'),1);
+  assert.match(app.snapshot('handsFreeMessage'),/reading the answer/);
+  app.run('utterances[0].onend()');
+  assert.equal(app.snapshot('spokenReply'),null);
+  app.run(`const restart=[...scheduled.values()].find(t=>t.ms===500);restart.fn();say('Another answer');cancelSpeech()`);
+  assert.equal(app.snapshot('spokenReply'),null);
+  assert.equal(app.snapshot('handsFree.isEnabled()'),true);
+});
 
 test('list controls stay disabled through polling while a household write is pending',async()=>{
   let finishWrite;

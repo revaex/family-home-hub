@@ -4,6 +4,10 @@ An iPad kitchen dashboard with four apps. Each works as a live home-screen widge
 
 ## Try it on a computer
 
+For hands-free voice, open **Settings → Wake name**, save a name such as **Izzy**, then tap **Start hands-free** once and allow microphone access. Say **“Izzy, add milk to the shopping list”**, then pause to send automatically. You can also say the name, pause, then give the command within 15 seconds. No keyboard or Send button is needed. For suggested actions, say **“Izzy, apply actions”** after reviewing the proposal. **Stop hands-free** ends listening; **Stop spoken reply** interrupts playback.
+
+Keep Houseboard visible and the iPad awake. Start listening again after switching apps or reloading. Dialogs, requests and spoken replies pause recognition. Safari needs Siri enabled and a working speech service; physical iPad acceptance is still pending. The browser may process ambient audio before the wake name is detected; Houseboard submits only the command after the name to its assistant. This is foreground speech recognition, with **Talk to hub** and typing retained as fallbacks.
+
 Unzip the project. In the folder containing this README run `python -m http.server 8000 --directory docs` (use `python3` if needed). Open http://localhost:8000. No build or package install is needed for the front end.
 
 1. Choose **Layout** to reorder apps or switch between widgets and compact buttons. Tap **Expand** or an app button for its own screen.

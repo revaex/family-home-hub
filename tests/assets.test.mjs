@@ -16,9 +16,9 @@ test('asset verification catches missing files, stale offline versions and absol
   try{
     cpSync(new URL('../docs/',import.meta.url),docs,{recursive:true});
     const original=readFileSync(join(docs,'index.html'),'utf8');
-    writeFileSync(join(docs,'index.html'),original.replace('app.js?v=6','app.js?v=unavailable'));
+    writeFileSync(join(docs,'index.html'),original.replace(/app\.js\?v=\d+/, 'app.js?v=unavailable'));
     assert.throws(()=>verifyAssets(docs),/version is missing from the offline cache/);
-    writeFileSync(join(docs,'index.html'),original.replace('app.js?v=6','/app.js?v=6'));
+    writeFileSync(join(docs,'index.html'),original.replace(/app\.js\?v=\d+/, '/app.js?v=current'));
     assert.throws(()=>verifyAssets(docs),/repository-relative/);
     writeFileSync(join(docs,'index.html'),original);unlinkSync(join(docs,'microphone.js'));
     assert.throws(()=>verifyAssets(docs),/Missing public asset: microphone/);

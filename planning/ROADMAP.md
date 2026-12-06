@@ -13,6 +13,8 @@ A calm, touch-friendly household dashboard for an iPad in the kitchen and phones
 
 ## Current milestone status
 
+Configurable foreground hands-free voice is implemented: save a device wake name (default Izzy), explicitly start listening, then say the name and a command and pause to submit. Recognition pauses during dialogs, requests and spoken playback, and stops when the page is hidden. This uses the browser speech service, so physical iPad/Safari acceptance is still required. Screen-locked/background wake-word detection remains outside the browser app's capabilities.
+
 Public repository synchronization on 6 December includes the configured Worker D1 database binding. Publishing this configuration does not deploy the Worker or change household data.
 
 Family notes now carry an entered author name and creation timestamp. Text edits preserve attribution; historical metadata is retained where it exists, with missing authors/times explicitly unknown. The frontend, additive D1 author-column migration and updated Worker were released with explicit user authorization on 6 December. Shared creation checks the server's metadata capability to prevent losing attribution on older installations.
@@ -35,4 +37,4 @@ Everyday essentials, conversational action proposals and offline foundations are
 
 For future app expansion, investigate [Runtipi's app store](https://runtipi.io/docs/learn/apps-and-app-store) for installing existing hosted services, [Homarr](https://homarr.dev/docs/) for arranging apps/widgets, and [Home Assistant Marketplace](https://www.home-assistant.io/blog/2026/11/04/release-202611) for smart-home integrations/cards. These are separate hosting choices, not drop-in app installers for the current GitHub Pages frontend. A lightweight Houseboard Apps launcher can link existing services without replacing the household-specific features.
 
-No always-listening microphone, arbitrary assistant code execution, automatic purchases, or client-side OpenAI secrets. Real voice/model integration requires configured server credentials. Local mocks are verification tools, not a working hosted integration.
+No unattended/background microphone, arbitrary assistant code execution, automatic purchases, or client-side OpenAI secrets. Foreground hands-free listening requires an explicit start, exposes a persistent stop control and may use the browser vendor's speech service before the wake name is detected. Real voice/model integration requires configured server credentials. Local mocks are verification tools, not a working hosted integration.

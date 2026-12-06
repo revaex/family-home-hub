@@ -5,6 +5,7 @@ Ordered by household value and dependencies. Update statuses and acceptance evid
 | Priority | Item | Acceptance criteria | Status |
 | --- | --- | --- | --- |
 | P0 | Establish baseline and project guidance | Existing tests pass; architecture and boundaries recorded | Done |
+| P1 | Configurable hands-free wake name | Save a device name; explicit session start; name plus command auto-submits after pause; no repeat execution or reply feedback; stop on hidden page; retain push-to-talk | Implemented; 93 tests and tablet-sized browser form/reload checks pass; publishing under prior push authorization; real iPad speech remains pending |
 | P2 | Publish remaining local configuration | Public repository includes the configured D1 binding; no credentials committed; verification passes | Reviewed and verified on 6 December; included in the user-authorized synchronization commit |
 | P1 | Note authors and creation date/time | Entered name required for new notes; server timestamps shared creation; edits preserve metadata; legacy notes not fabricated; backups/cache retain metadata | Released with approval; D1 migration and Worker deployed; 77 tests pass and live note form verified |
 | P3 | Reuse pre-built apps | Choose hosted links versus an always-on app server; evaluate Runtipi/Homarr/Home Assistant without rebuilding existing apps | Options researched; no platform installed or selected |
