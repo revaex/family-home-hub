@@ -10,7 +10,7 @@
     {
       "binding": "DB",
       "database_name": "houseboard",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+      "database_id": "e494dad5-1886-4821-ae6c-5db65a7e0ae7"
     }
   ],
   "ratelimits": [

@@ -1,5 +1,12 @@
 # Development work log
 
+## 2026-12-06 publish all remaining local changes
+
+- User explicitly requested that all local changes be pushed publicly. Confirmed origin is the public revaex/family-home-hub repository, master is synchronized, and there are no other local branches, stashes or untracked source files awaiting publication.
+- The sole outstanding source change replaces the placeholder D1 database ID in server/wrangler.jsonc with the configured database binding. Reviewed the diff: it contains no API key, access key or other credential. Credential and tool-state ignore rules remain in place.
+- Verification passed: 77 Node tests, syntax checks for 18 JavaScript files and 9 public asset/cache URLs. No frontend or interactive behavior changed. Publishing the configuration does not perform a Worker deployment or database migration.
+- Included the binding and planning updates together for the authorized push to origin/master.
+
 ## 2026-12-06 note attribution and authorized remote update
 
 - User authorized pushing the sprint changes and requested author names plus creation date/time on family notes. Added an editable per-note name remembered on the device, plus a Settings name form for voice notes. Names are selected display names under the household's shared access key, not authenticated personal accounts.
