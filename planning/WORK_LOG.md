@@ -1,5 +1,13 @@
 # Development work log
 
+## 2026-12-06 hands-free architecture and cost/benefit decision
+
+- User confirms Safari/Chrome, Home Screen and fresh tabs fail, and hands-free is mandatory. Requested options, cost/benefit and a plan that prioritizes keeping the current iPad and minimizing cost.
+- Researched primary Apple, speech-engine and Home Assistant documentation. Recorded comparison and gated plan in ASSISTANT_DESIGN.md: Siri Shortcut if acceptable, independent raw-audio/wake engine, native audio bridge, voice companion with retained iPad screen, dedicated Home Assistant voice and replacement only as a last resort.
+- Requested iPad model/OS, spare always-on hardware, Mac access and whether a custom wake phrase is essential. No actual model/version or working native capture has been established. Do not assume new iPad or App Store packaging alone fixes the dependency.
+- Recommendation is to keep the existing frontend/backend and prove the voice transport on real hardware first. Prefer a bounded no-purchase experiment; use a spare voice companion if iPad audio/model support is inadequate. Identified required integration for local timers, action proposals, authentication, acknowledgement and idempotency; current /ask is not an action executor for an external speaker.
+- Planning/documentation only. No app behavior, device setting, paid account, hardware, subscription or deployment changed; no behavioral test rerun is needed for this plan.
+
 ## 2026-12-06 iPad missing speech API report
 
 - User reports the live iPad shows the unsupported hands-free message. This branch is reached when neither browser recognition constructor is available; keyboard dictation is independent. The previously passing simulated tests and rendered UI did not establish actual iPad compatibility.
