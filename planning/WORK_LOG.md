@@ -1,5 +1,26 @@
 # Development work log
 
+## 2026-12-08 publish calendar and music changes
+
+- User explicitly requested pushing all local changes to the remote. Re-ran `node scripts/verify.mjs`: 113 tests passed, 22 JavaScript syntax checks and 11 public asset/cache URLs verified. Whitespace checks passed.
+- Publishing all calendar/music implementation, regression tests and updated planning/setup instructions to `origin/master`. No Worker deployment or database migration is needed for this frontend change. Google account setup, full Spotify playback, iPad acceptance and the browser backup-file round trip remain as documented acceptance checks.
+
+## 2026-12-08 shared calendar and music sprint
+
+- Invoked 40-minute sprint. Started 17:20:26 Australia/Sydney; implementation cutoff 17:55:26; deadline 18:00:26. Local work and verification only; no release authorization.
+- Baseline clean; buildless frontend and versioned Worker/D1 shopping/notes preserved. New calendar/music apps append through the existing layout migration. No household records, credentials or backend schema changed.
+- Calendar: validated Calendar ID/embed URL, timezone, explicit private embed loading, agenda/month, family sharing instructions and Google draft links for timed/all-day/multiday/yearly events. Drafts require review and Save in Google; Houseboard does not create a live calendar or send invitations.
+- Music: device library, search/type filters, Spotify embeds, secure direct streams/files, Radio Browser station/name/country/genre discovery with bounded mirror fallback and stale-response isolation, saved stations, direct-audio album grouping and sequential queues. Persistent player survives view changes; switching sources releases old playback. No keys or new dependencies.
+- Initial verification: existing 96 tests passed. Added controller/helper regressions for link validation, dates/timezones, restoration, escaping, radio failure/races, source cleanup, album queues and cross-tab updates. Layout migration test verifies the new apps do not alter saved records or widget choices.
+- Browser uses isolated demo port 8014. A previous port showed a stale v3 offline shell; fresh sandboxed ports timed out. An approved local-only demo server outside the network sandbox supplied current assets. Calendar setup/yearly draft verified without signing in or saving an external event. Radio Browser returned 14 Australian jazz streams; TrustFM reached readyState 3 with advancing playback time and stayed active across home navigation. Saved station survived reload. Spotify album embed displayed its actual track list and Preview availability. No production household data or external account settings changed.
+- Acceptance still open: physical iPad speakers/Safari, signed-in private calendar and full Spotify account playback. Calendar creation and invitations must be completed through the user's Google account using the in-app instructions.
+- Additional increment: device backup now includes calendar ID/timezone and music links. Restore validates all new data before any record writes, merges new links, preserves existing names/connection and supports old version-1 backups. Actual app import/export tests pass for transfer, conflicts, secret exclusion and all-or-nothing validation failures. Music/calendar forms stop submission propagation into the general app forms handler.
+- Responsive browser checks at 390×844: music library/cards, Spotify album player and calendar draft form fit without horizontal overflow; console error log empty. Viewport override reset afterward.
+- Player polish: minimisation keeps audio alive, native Media Session play/pause/stop and previous/next handlers are optional with Safari fallbacks, source changes clear old handlers/metadata. Browser verified minimised radio playback advanced to readyState 4. Opening Settings made the player inert with the rest of the shell; Tab from Close wrapped to the first dialog field.
+- Final completed code check: `node scripts/verify.mjs` passed **113 tests**, **22 JavaScript syntax checks**, and **11 public asset/cache URLs**. `git diff --check` passed with line-ending notices only. No implementation changes followed that full verification.
+- Browser download verification stalled in the tool despite a 10-second event timeout; the call returned after about 21m47s with an expired continuation. This exceeded the 18:00:26 deadline. No file download/restore round trip was confirmed; actual import/export handlers and fixture data passed automated tests. Stopped expanding scope and began handover at 18:02:23 (41m57s elapsed); active demo preview closed and temporary viewport had already been reset. The old failed-preview tab could not be rebound because its error-page URL was blocked by browser policy; it remains unmarked for automatic cleanup.
+- Changes remain local and uncommitted; nothing pushed or deployed. README, roadmap and backlog contain setup steps and integration limits. No OAuth tokens, API keys, production records, account calendars or family invitations were changed.
+
 ## 2026-12-06 hands-free architecture and cost/benefit decision
 
 - User confirms Safari/Chrome, Home Screen and fresh tabs fail, and hands-free is mandatory. Requested options, cost/benefit and a plan that prioritizes keeping the current iPad and minimizing cost.

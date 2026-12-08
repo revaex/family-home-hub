@@ -1,8 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s);
 function setText(node,text){if(node.textContent!==text)node.textContent=text}
-const names={timer:'Kitchen timers',shopping:'Shopping list',notes:'Family notes',assistant:'Ask ChatGPT'};
-const symbols={timer:'◷',shopping:'☑',notes:'▤',assistant:'✦'};
+const names={timer:'Kitchen timers',shopping:'Shopping list',notes:'Family notes',assistant:'Ask ChatGPT',calendar:'Family calendar',music:'Music & radio'};
+const symbols={timer:'◷',shopping:'☑',notes:'▤',assistant:'✦',calendar:'▦',music:'♫'};
 const core=window.HubCore;
 function showStorageWarning(text){const status=$('#storageStatus');if(status){status.hidden=false;status.textContent=text}}
 const storage=core.createStorage(()=>window.localStorage,()=>showStorageWarning('Browser storage is unavailable, full, or unreadable. Some changes may last only until this page closes. Download a device backup in Settings before leaving.'));
@@ -82,6 +82,7 @@ let keepAwake=read('keepAwake',false),wakeLock=null,wakeBusy=false,wakeMessage='
 let offlineReady=false;
 const app=()=>Object.prototype.hasOwnProperty.call(names,location.hash.slice(1))?location.hash.slice(1):'';
 function notify(text){$('#message').textContent=text;clearTimeout(noticeTimeout);noticeTimeout=setTimeout(()=>$('#message').textContent='',6500)}
+const collections=window.HubCollections?window.HubCollections.createController({read,save,notify}):null;
 let previousFocus,previousFocusKey,modalRevision=0;
 function focusKey(node){
  if(!node||!node.getAttribute)return null;
@@ -263,9 +264,9 @@ function render(){
   '<button class="tile '+item.id+'" data-open="'+item.id+'"><span class="tile-icon" aria-hidden="true">'+symbols[item.id]+'</span><span>'+names[item.id]+'</span><span class="tile-arrow" aria-hidden="true">↗</span></button>'
  ).join('');
  $('#grid').innerHTML=(id?[{id,widget:true}]:layout).filter(item=>item.widget).map(({id})=>
-  '<section class="card '+id+'"><div class="card-head"><h2>'+names[id]+'</h2><button data-open="'+(app()?'':id)+'">'+(app()?'Home':'Expand')+'</button></div><div class="body">'+(id==='timer'?timerBody():id==='assistant'?assistantBody():recordBody(id))+'</div></section>'
+  '<section class="card '+id+'"><div class="card-head"><h2>'+names[id]+'</h2><button data-open="'+(app()?'':id)+'">'+(app()?'Home':'Expand')+'</button></div><div class="body">'+(id==='timer'?timerBody():id==='assistant'?assistantBody():['calendar','music'].includes(id)?collections?collections.body(id):'<p>Reload to load this app.</p>':recordBody(id))+'</div></section>'
  ).join('');
- refreshLists();renderTimers();tick();updateVoice();
+ refreshLists();renderTimers();tick();updateVoice();if(collections)collections.mount();
 }
 function updateVoice(){
  sharingLabel();syncHandsFree();
@@ -501,7 +502,7 @@ async function ensureAwake(){
  finally{wakeBusy=false;updateWakeStatus()}
 }
 function updateOfflineStatus(){const status=$('#offlineStatus');if(status)status.textContent=offlineReady?'Dashboard saved for offline use. Shared lists are read-only until reconnected.':'Offline dashboard is not ready yet. Open Houseboard online in a supported browser first.'}
-function settingsPanel(){modal('<h2>Device settings</h2><h3>Hands-free voice</h3><p id="speechSupport"></p><p id="speechGuidance" role="status"></p><form id="wakeNameForm"><label>Wake name<input id="wakeNameInput" maxlength="40" autocomplete="off" value="'+escapeHTML(wakeName)+'" required></label><button>Save wake name</button></form><p>Say “'+escapeHTML(wakeName)+', add milk” and pause to send. You can also say the name, pause, then give your command.</p><button id="settingsHandsFree" type="button" aria-pressed="false">Start hands-free</button><p id="settingsVoiceStatus" role="status"></p><small>Tap Start once and allow microphone access. Keep Houseboard visible and the iPad awake; start again after leaving or reloading. Listening pauses while editing or reading replies. Your browser’s speech service may process audio while listening, including speech before the wake name. Houseboard sends only the command after the name to the family assistant. On iPad, Siri must be enabled.</small><h3>Your name</h3><form id="authorProfile"><label>Name for notes<input id="profileName" maxlength="60" autocomplete="given-name" value="'+escapeHTML(noteAuthor)+'" required></label><button>Save name</button></form><small>This name is remembered on this device. Shared devices should select the person writing each note.</small><label class="check-label"><input type="checkbox" id="keepAwake" '+(keepAwake?'checked':'')+' '+(!navigator.wakeLock?'disabled':'')+'> Keep the kitchen screen awake</label><p id="wakeStatus" role="status"></p><p id="offlineStatus" role="status"></p><h3>Device backup</h3><p>Back up shopping items, notes and favourites saved on this device. Household records, access keys, and conversations are excluded.</p><button id="exportBackup">Download device backup</button><label>Restore device backup<input type="file" id="importBackup" accept="application/json,.json"></label><small>Import merges new items into the device-only list. Existing items are preserved. Imported data is never uploaded to your family server.</small><p id="backupStatus" role="status"></p>');updateWakeStatus();updateOfflineStatus();updateHandsFree();updateSpeechSupport()}
+function settingsPanel(){modal('<h2>Device settings</h2><h3>Hands-free voice</h3><p id="speechSupport"></p><p id="speechGuidance" role="status"></p><form id="wakeNameForm"><label>Wake name<input id="wakeNameInput" maxlength="40" autocomplete="off" value="'+escapeHTML(wakeName)+'" required></label><button>Save wake name</button></form><p>Say “'+escapeHTML(wakeName)+', add milk” and pause to send. You can also say the name, pause, then give your command.</p><button id="settingsHandsFree" type="button" aria-pressed="false">Start hands-free</button><p id="settingsVoiceStatus" role="status"></p><small>Tap Start once and allow microphone access. Keep Houseboard visible and the iPad awake; start again after leaving or reloading. Listening pauses while editing or reading replies. Your browser’s speech service may process audio while listening, including speech before the wake name. Houseboard sends only the command after the name to the family assistant. On iPad, Siri must be enabled.</small><h3>Your name</h3><form id="authorProfile"><label>Name for notes<input id="profileName" maxlength="60" autocomplete="given-name" value="'+escapeHTML(noteAuthor)+'" required></label><button>Save name</button></form><small>This name is remembered on this device. Shared devices should select the person writing each note.</small><label class="check-label"><input type="checkbox" id="keepAwake" '+(keepAwake?'checked':'')+' '+(!navigator.wakeLock?'disabled':'')+'> Keep the kitchen screen awake</label><p id="wakeStatus" role="status"></p><p id="offlineStatus" role="status"></p><h3>Device backup</h3><p>Back up shopping items, notes, favourites, music links and calendar settings saved on this device. Household records, access keys, conversations and Google events are excluded. Audio URLs are included; store this file privately.</p><button id="exportBackup">Download device backup</button><label>Restore device backup<input type="file" id="importBackup" accept="application/json,.json"></label><small>Import merges new items and music links. Existing entries and any calendar connection are preserved. Older backups remain supported. Imported data is never uploaded to your family server.</small><p id="backupStatus" role="status"></p>');updateWakeStatus();updateOfflineStatus();updateHandsFree();updateSpeechSupport()}
 $('#home').onclick=()=>location.hash='';$('#layout').onclick=layoutPanel;$('#connect').onclick=sharingPanel;$('#settings').onclick=settingsPanel;
 window.addEventListener('hashchange',()=>{if(recognition){stopListening();voiceStatus='Microphone stopped because you changed views.'}if(!$('#overlay').hidden)closeModal();render();window.scrollTo(0,0);$('#title').focus()});
 document.addEventListener('input',e=>{const f=e.target.closest('[data-add]');if(e.target.id==='noteAuthor')noteAuthor=e.target.value;else if(f)draft[f.dataset.add]=e.target.value;if(e.target.dataset.listSearch&&Object.prototype.hasOwnProperty.call(listSearch,e.target.dataset.listSearch)){listSearch[e.target.dataset.listSearch]=e.target.value;refreshLists()}if(e.target.id==='question')question=e.target.value;if(e.target.id==='minutes')minuteField=e.target.value;if(e.target.id==='timerLabel')timerLabel=e.target.value});
@@ -514,11 +515,12 @@ document.addEventListener('change',async e=>{
   const input=e.target,status=$('#backupStatus');
   try{
    const file=input.files[0];if(!file)return;if(file.size>160*1024*1024)throw new Error('Choose a backup smaller than 160 MB.');
-   const backup=JSON.parse(await file.text()),imported=core.validateBackup(backup),all=readDeviceRecords();if(deviceRecordsError)throw new Error(deviceRecordsError);const ids=new Set(all.map(record=>record.id));
+   const backup=JSON.parse(await file.text()),imported=core.validateBackup(backup),collectionPlan=collections?collections.prepareImport(backup):null,all=readDeviceRecords();if(deviceRecordsError)throw new Error(deviceRecordsError);const ids=new Set(all.map(record=>record.id));
    const additions=imported.filter(record=>!ids.has(record.id));if(additions.length+all.length>5000)throw new Error('Import would exceed 5000 device items. Nothing was imported.');save('records',[...additions,...all]);
    favourites=core.normaliseFavourites([...favourites,...(backup.favourites||[])]);save('favourites',favourites);
    if(!conn)records=readDeviceRecords();refreshLists();
-   status.textContent='Imported '+additions.length+' new device-only items. '+(imported.length-additions.length)+' existing items skipped.';
+   const collectionMessage=collections&&collectionPlan?collections.applyImport(collectionPlan):'';
+   status.textContent='Imported '+additions.length+' new device-only items. '+(imported.length-additions.length)+' existing items skipped.'+collectionMessage;
   }catch(error){status.textContent=error instanceof SyntaxError?'That file is not valid JSON. Nothing was imported.':error.message}
   input.value='';
   return;
@@ -569,7 +571,7 @@ document.addEventListener('click',async e=>{
  if(b.id==='applyActions')await applyProposals();
  if(b.id==='exportBackup'){
   const deviceRecords=readDeviceRecords();if(deviceRecordsError)throw new Error(deviceRecordsError);
-  const backup={format:'houseboard-device-backup',version:1,exported_at:new Date().toISOString(),records:core.validateBackup({format:'houseboard-device-backup',version:1,records:deviceRecords}),favourites};
+  const backup={format:'houseboard-device-backup',version:1,exported_at:new Date().toISOString(),records:core.validateBackup({format:'houseboard-device-backup',version:1,records:deviceRecords}),favourites,...(collections?collections.backup():{})};
   const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='houseboard-device-'+new Date().toISOString().slice(0,10)+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  if(b.dataset.edit){editing={...records.find(x=>x.id===b.dataset.edit)};modal('<h2>Edit '+(editing.kind==='notes'?'note':'shopping item')+'</h2><form id="editRecord"><label>'+(editing.kind==='notes'?'Note':'Shopping item')+'<textarea id="editText" maxlength="'+(editing.kind==='notes'?5000:160)+'" rows="'+(editing.kind==='notes'?6:2)+'" required></textarea></label><button class="primary">Save changes</button></form>');$('#editText').value=editing.text}
@@ -618,7 +620,7 @@ document.addEventListener('submit',async e=>{
   else if(targetConnection===conn)notify(err.message);
  }finally{pendingForms.delete(formKey);btn.disabled=false;btn.textContent=originalButtonText;updateSyncStatus();if(f.id==='askForm')updateVoice()}
 });
-window.addEventListener('storage',async e=>{if(e.key&&e.key.startsWith('houseboard:'))storage.forget(e.key.slice(11));if(e.key==='houseboard:connection'){
+window.addEventListener('storage',async e=>{if(e.key&&e.key.startsWith('houseboard:'))storage.forget(e.key.slice(11));if(collections)collections.reload(e.key);if(e.key==='houseboard:connection'){
  const next=read('connection',null);
  const valid=next&&typeof next.url==='string'&&typeof next.key==='string'&&next.key;
  const changed=Boolean(conn)!==Boolean(valid)||(valid&&(!conn||conn.url!==next.url||conn.key!==next.key||conn.cacheId!==next.cacheId));

@@ -11,17 +11,19 @@ import worker from '../server/worker.mjs';
 function appHarness({saved={},transport=async()=>{throw Error('No server')},now=1000000,voice=false}={}){
   const values=new Map(Object.entries({'houseboard:speakReplies':'false','houseboard:noteAuthor':'"Test person"',...saved}));
   const nodes=new Map(),events=new Map(),windowEvents=new Map(),downloads=[],queryNodes=new Map();
-  function node(selector){if(selector==='#timerList'||(selector==='#talk'&&!voice))return null;if(!nodes.has(selector))nodes.set(selector,{hidden:true,innerHTML:'',textContent:'',value:'',dataset:{},className:'',setAttribute(){},addEventListener(){},removeAttribute(){},focus(){},querySelectorAll(){return []}});return nodes.get(selector)}
+  function node(selector){if(['#timerList','#calendarSettings','#musicApp'].includes(selector)||(selector==='#talk'&&!voice))return null;if(!nodes.has(selector))nodes.set(selector,{hidden:true,innerHTML:'',textContent:'',value:'',dataset:{},className:'',setAttribute(){},addEventListener(){},removeAttribute(){},focus(){},querySelectorAll(){return []}});return nodes.get(selector)}
   const document={querySelector:node,querySelectorAll:selector=>queryNodes.get(selector)||[],addEventListener:(name,handler)=>events.set(name,handler),hidden:false,contains:()=>true,activeElement:null,createElement:()=>({click(){}})};
   const storage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)};
   let clock=now;
   class Clock extends Date{constructor(...args){super(...(args.length?args:[clock]))}static now(){return clock}}
   class BrowserURL extends URL{static createObjectURL(blob){downloads.push(blob);return 'blob:test'}static revokeObjectURL(){}}
-  const context=vm.createContext({document,location:{hash:''},navigator:{},window:{crypto:webcrypto,localStorage:storage,addEventListener:(name,handler)=>windowEvents.set(name,handler),AbortController,scrollTo(){}},Date:Clock,URL:BrowserURL,Blob,AbortController,fetch:transport,setTimeout:(fn,ms)=>{const timer=setTimeout(fn,ms);timer.unref();return timer},clearTimeout,setInterval(){},console,Uint8Array});
+  const context=vm.createContext({document,location:{hash:''},navigator:{},window:{crypto:webcrypto,localStorage:storage,addEventListener:(name,handler)=>windowEvents.set(name,handler),AbortController,scrollTo(){}},Date:Clock,URL:BrowserURL,URLSearchParams,btoa,Blob,AbortController,fetch:transport,setTimeout:(fn,ms)=>{const timer=setTimeout(fn,ms);timer.unref();return timer},clearTimeout,setInterval(){},console,Uint8Array});
   vm.runInContext(readFileSync(new URL('../docs/core.js',import.meta.url),'utf8'),context);
   vm.runInContext('window.HubCore=HubCore',context);
   vm.runInContext(readFileSync(new URL('../docs/hands-free.js',import.meta.url),'utf8'),context);
   vm.runInContext('window.HubHandsFree=HubHandsFree',context);
+  vm.runInContext(readFileSync(new URL('../docs/collections.js',import.meta.url),'utf8'),context);
+  vm.runInContext('window.HubCollections=HubCollections',context);
   vm.runInContext(readFileSync(new URL('../docs/app.js',import.meta.url),'utf8'),context);
   return {run:code=>vm.runInContext(code,context),snapshot:code=>JSON.parse(vm.runInContext('JSON.stringify('+code+')',context)),values,nodes,downloads,queryNodes,fire:(name,event)=>events.get(name)(event),fireWindow:(name,event)=>windowEvents.get(name)(event),setClock:value=>clock=value};
 }
@@ -59,6 +61,14 @@ test('hands-free uses the saved wake name to execute one real command without fo
   assert.deepEqual(app.snapshot('conversation.filter(m=>m.role==="user").map(m=>m.content)'),['add milk to the shopping list']);
   assert.equal(app.snapshot('recognition'),null);
   assert.equal(app.snapshot('handsFree.isEnabled()'),true);
+});
+
+test('calendar and music are appended to saved layouts without changing existing widget choices or device records',()=>{
+  const records=[{id:'legacy-record-123',kind:'shopping',text:'Milk',done:0,version:1}];
+  const app=appHarness({saved:{'houseboard:layout':JSON.stringify([{id:'notes',widget:false},{id:'timer',widget:true}]),'houseboard:records':JSON.stringify(records)}});
+  assert.deepEqual(app.snapshot('layout.slice(0,2)'),[{id:'notes',widget:false},{id:'timer',widget:true}]);
+  assert.deepEqual(app.snapshot('layout.slice(-2)'),[{id:'calendar',widget:true},{id:'music',widget:true}]);
+  assert.deepEqual(app.snapshot('records'),records);
 });
 
 test('hands-free sends only the command after the name through the connected ChatGPT request',async()=>{
@@ -686,6 +696,37 @@ test('a valid device backup larger than 5 MB can still be restored',async()=>{
   await app.fire('change',{target:{id:'importBackup',files:[{size:contents.length,text:async()=>contents}],value:'large.json',dataset:{}}});
   assert.equal(app.snapshot('records.length'),1100);
   assert.match(app.nodes.get('#backupStatus').textContent,/Imported 1100 new/);
+});
+
+test('device backup transfers music/calendar without replacing existing settings or importing credentials',async()=>{
+  const existing={name:'Keep name',url:'https://music.example/keep.mp3',kind:'track'};
+  const calendar={id:'existing@example.com',timezone:'Australia/Sydney'};
+  const app=appHarness({saved:{'houseboard:musicLibrary':JSON.stringify([existing]),'houseboard:calendar':JSON.stringify(calendar)}});
+  const backup={format:'houseboard-device-backup',version:1,records:[],musicLibrary:[{name:'Replace name?',url:existing.url},{name:'Added',url:'https://music.example/added.mp3',kind:'track'}],calendar:{id:'other@example.com',timezone:'Pacific/Auckland'},connection:{key:'never-import-this'}};
+  const contents=JSON.stringify(backup);
+  await app.fire('change',{target:{id:'importBackup',files:[{size:contents.length,text:async()=>contents}],value:'backup.json',dataset:{}}});
+  const imported=JSON.parse(app.values.get('houseboard:musicLibrary'));
+  assert.equal(imported.length,2);assert.equal(imported[0].name,'Keep name');
+  assert.deepEqual(JSON.parse(app.values.get('houseboard:calendar')),calendar);
+  assert.match(app.nodes.get('#backupStatus').textContent,/existing calendar connection was kept/);
+  const button={id:'exportBackup',dataset:{}};await app.fire('click',{target:{closest:()=>button}});
+  const exported=JSON.parse(await app.downloads[0].text());
+  assert.equal(exported.musicLibrary.length,2);assert.deepEqual(exported.calendar,calendar);assert.equal(exported.connection,undefined);
+  const fresh=appHarness();const transferred=JSON.stringify(exported);
+  await fresh.fire('change',{target:{id:'importBackup',files:[{size:transferred.length,text:async()=>transferred}],value:'transfer.json',dataset:{}}});
+  assert.equal(JSON.parse(fresh.values.get('houseboard:musicLibrary')).length,2);assert.deepEqual(JSON.parse(fresh.values.get('houseboard:calendar')),calendar);
+});
+
+test('invalid calendar/music backup data rejects the whole import before touching existing records',async()=>{
+  const existing={id:'backup-existing-123',kind:'shopping',text:'Keep me',done:0,version:1};
+  for(const extra of [{musicLibrary:[{name:'Bad',url:'http://insecure.example/song'}]},{calendar:{id:'secret-feed',timezone:'Australia/Sydney'}},{musicLibrary:Array(201).fill({name:'Song',url:'https://music.example/song.mp3'})}]){
+    const app=appHarness({saved:{'houseboard:records':JSON.stringify([existing])}});
+    const contents=JSON.stringify({format:'houseboard-device-backup',version:1,records:[{id:'backup-new-12345',kind:'shopping',text:'Should not be added',done:0}],...extra});
+    await app.fire('change',{target:{id:'importBackup',files:[{size:contents.length,text:async()=>contents}],value:'bad.json',dataset:{}}});
+    assert.deepEqual(JSON.parse(app.values.get('houseboard:records')),[existing]);
+    assert.match(app.nodes.get('#backupStatus').textContent,/Nothing was imported/);
+    assert.equal(app.values.has('houseboard:musicLibrary'),false);
+  }
 });
 
 test('favourites quick-add once, skip existing needed items, and persist independently of the household',async()=>{
